@@ -704,6 +704,364 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         )}
       </div>
 
+      {/* Import Question Paper Modal */}
+      {importOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#101828]/55 p-2 sm:p-4">
+          <div className="flex max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-[#E5EBF0] px-5 py-4 sm:px-6">
+              <div>
+                <h2 className="text-lg font-bold text-[#1D2939]">Impor Naskah Soal</h2>
+                <p className="mt-1 text-xs text-[#667085]">
+                  CBT membaca PDF, memisahkan soal, mengenali pilihan dan kunci, serta mengambil gambar yang tertanam bila memungkinkan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportOpen(false);
+                  setImportDrafts([]);
+                  setImportFile(null);
+                  setImportUrl('');
+                }}
+                className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7]"
+                aria-label="Tutup impor soal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {importDrafts.length === 0 ? (
+              <form onSubmit={handleImportQuestionPaper} className="space-y-5 overflow-y-auto p-5 sm:p-6">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Mata Pelajaran</label>
+                  <select
+                    value={importSubjectId}
+                    onChange={(e) => setImportSubjectId(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-3 text-sm"
+                  >
+                    {subjects.map((subject) => (
+                      <option key={subject.id} value={subject.id}>{subject.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#F2F4F7] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('file')}
+                    className={importMode === 'file'
+                      ? 'rounded-xl bg-white px-3 py-2.5 text-xs font-bold text-[#1713C7] shadow-sm'
+                      : 'rounded-xl px-3 py-2.5 text-xs font-semibold text-[#667085]'}
+                  >
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <FileUp className="h-4 w-4" /> Dari Komputer
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('drive')}
+                    className={importMode === 'drive'
+                      ? 'rounded-xl bg-white px-3 py-2.5 text-xs font-bold text-[#1713C7] shadow-sm'
+                      : 'rounded-xl px-3 py-2.5 text-xs font-semibold text-[#667085]'}
+                  >
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <Link2 className="h-4 w-4" /> Google Drive
+                    </span>
+                  </button>
+                </div>
+
+                {importMode === 'file' ? (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">File soal PDF (maks. 8 MB)</label>
+                    <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[#AEB7C5] bg-[#F8FAFC] p-5 text-center hover:border-[#1713C7]">
+                      <CloudUpload className="h-8 w-8 text-[#3430A8]" />
+                      <span className="mt-2 text-sm font-semibold text-[#1D2939]">
+                        {importFile ? importFile.name : 'Klik untuk memilih PDF naskah soal'}
+                      </span>
+                      <span className="mt-1 text-[11px] text-[#667085]">
+                        {importFile ? (importFile.size / (1024 * 1024)).toFixed(2) + ' MB' : 'PDF berisi teks, pilihan jawaban, dan gambar'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        className="hidden"
+                        onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Tautan file Google Drive / Google Docs</label>
+                    <input
+                      type="url"
+                      required
+                      value={importUrl}
+                      onChange={(e) => setImportUrl(e.target.value)}
+                      placeholder="https://drive.google.com/file/d/..."
+                      className="w-full rounded-xl border border-[#E5EBF0] px-3.5 py-3 text-sm"
+                    />
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
+                      File harus dibagikan sebagai <strong>Siapa saja yang memiliki link — Pelihat</strong>. Google Docs akan diubah ke PDF untuk dibaca.
+                    </p>
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-[#E3E7FF] bg-[#F5F6FF] p-4 text-xs leading-relaxed text-[#44427C]">
+                  <p className="font-bold">Yang akan dilakukan CBT</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4">
+                    <li>Memisahkan setiap nomor menjadi satu butir soal.</li>
+                    <li>Mengenali pilihan ganda, benar/salah, menjodohkan, isian, dan uraian.</li>
+                    <li>Membaca kunci jawaban jika tersedia, atau memberi tanda untuk soal yang perlu diperiksa.</li>
+                    <li>Mengambil gambar yang tertanam dalam PDF dan mengaitkannya dengan soal yang tepat bila terdeteksi.</li>
+                  </ul>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={importBusy || !importSubjectId || (importMode === 'file' ? !importFile : !importUrl.trim())}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-5 py-3 text-sm font-semibold text-white hover:bg-[#2823D6] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {importBusy ? 'Membaca dan menyusun soal...' : 'Baca PDF & Susun Draf Soal'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5EBF0] bg-[#F8FAFC] px-5 py-3 sm:px-6">
+                  <div>
+                    <p className="text-sm font-bold text-[#1D2939]">{importDrafts.length} draf soal terdeteksi</p>
+                    <p className="mt-0.5 text-[11px] text-[#667085]">
+                      Periksa teks, gambar, pilihan dan kunci. Hilangkan centang pada soal yang tidak ingin disimpan.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#E8E9FF] px-3 py-1.5 text-[11px] font-bold text-[#3430A8]">
+                    {importDrafts.filter((draft) => draft.included).length} dipilih
+                  </span>
+                </div>
+
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Simpan ke mata pelajaran</label>
+                    <select
+                      value={importSubjectId}
+                      onChange={(e) => setImportSubjectId(e.target.value)}
+                      className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2.5 text-xs"
+                    >
+                      {subjects.map((subject) => (
+                        <option key={subject.id} value={subject.id}>{subject.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {importDrafts.map((draft, index) => (
+                    <div
+                      key={index}
+                      className={draft.included
+                        ? 'space-y-3 rounded-2xl border border-[#DDE2EA] bg-white p-4'
+                        : 'space-y-3 rounded-2xl border border-[#E5EBF0] bg-[#F8FAFC] p-4 opacity-60'}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1D2939]">
+                          <input
+                            type="checkbox"
+                            checked={draft.included}
+                            onChange={(e) => updateImportedDraft(index, { included: e.target.checked })}
+                            className="rounded border-[#CBD5E1] text-[#1713C7]"
+                          />
+                          Soal {index + 1}
+                          {draft.source_page ? <span className="font-normal text-[#667085]">· halaman {draft.source_page}</span> : null}
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-[#F0F1FF] px-2 py-1 text-[10px] font-semibold text-[#3430A8]">
+                            {QUESTION_TYPE_LABELS[draft.question_type]}
+                          </span>
+                          {draft.needs_review && (
+                            <span className="rounded-full bg-[#FFF4E5] px-2 py-1 text-[10px] font-semibold text-[#9A5B00]">
+                              Perlu diperiksa
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Teks soal</label>
+                        <textarea
+                          rows={3}
+                          value={draft.stem}
+                          onChange={(e) => updateImportedDraft(index, { stem: e.target.value })}
+                          className="w-full rounded-xl border border-[#E5EBF0] px-3 py-2.5 text-xs leading-relaxed text-[#1D2939]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Jenis soal</label>
+                          <select
+                            value={draft.question_type}
+                            onChange={(e) => updateImportedDraft(index, { question_type: e.target.value as QuestionType })}
+                            className="w-full rounded-xl border border-[#E5EBF0] bg-white px-2.5 py-2 text-xs"
+                          >
+                            {ALL_TYPES.map((type) => (
+                              <option key={type} value={type}>{QUESTION_TYPE_LABELS[type]}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Kesulitan</label>
+                          <select
+                            value={draft.difficulty}
+                            onChange={(e) => updateImportedDraft(index, { difficulty: e.target.value as DifficultyLevel })}
+                            className="w-full rounded-xl border border-[#E5EBF0] bg-white px-2.5 py-2 text-xs"
+                          >
+                            <option value="mudah">Mudah</option>
+                            <option value="sedang">Sedang</option>
+                            <option value="sulit">Sulit</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Bobot poin</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={draft.points}
+                            onChange={(e) => updateImportedDraft(index, { points: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })}
+                            className="w-full rounded-xl border border-[#E5EBF0] px-2.5 py-2 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {Array.isArray(draft.options_json) && draft.options_json.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-bold text-[#475467]">Pilihan jawaban (dapat diedit)</p>
+                          {draft.options_json.map((option, optionIndex) => (
+                            <div key={option.id + optionIndex} className="flex items-center gap-2">
+                              <span className="w-6 shrink-0 text-center text-xs font-bold text-[#475467]">{option.id}</span>
+                              <input
+                                type="text"
+                                value={option.text}
+                                onChange={(e) => updateImportedOption(index, optionIndex, e.target.value)}
+                                className="min-w-0 flex-1 rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {draft.question_type === 'pg' && (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Kunci jawaban</label>
+                          <select
+                            value={String(draft.answer_key_json.correct || 'A')}
+                            onChange={(e) => updateImportedDraft(index, { answer_key_json: { ...draft.answer_key_json, correct: e.target.value } })}
+                            className="w-full rounded-lg border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                          >
+                            {(Array.isArray(draft.options_json) ? draft.options_json : [{ id: 'A' }, { id: 'B' }, { id: 'C' }, { id: 'D' }]).map((option) => (
+                              <option key={option.id} value={option.id}>{option.id}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {draft.question_type === 'pg_kompleks' && (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Kunci jawaban (pisahkan dengan koma)</label>
+                          <input
+                            type="text"
+                            value={Array.isArray(draft.answer_key_json.correct) ? draft.answer_key_json.correct.join(', ') : String(draft.answer_key_json.correct || '')}
+                            onChange={(e) => updateImportedDraft(index, { answer_key_json: { ...draft.answer_key_json, correct: e.target.value.split(',').map((item) => item.trim().toUpperCase()).filter(Boolean) } })}
+                            className="w-full rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {draft.question_type === 'benar_salah' && (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Kunci jawaban</label>
+                          <select
+                            value={String(draft.answer_key_json.correct || 'B')}
+                            onChange={(e) => updateImportedDraft(index, { answer_key_json: { ...draft.answer_key_json, correct: e.target.value } })}
+                            className="w-full rounded-lg border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                          >
+                            <option value="B">Benar</option>
+                            <option value="S">Salah</option>
+                          </select>
+                        </div>
+                      )}
+
+                      {draft.image_url && isSafeMediaUrl(draft.image_url) ? (
+                        <div className="rounded-xl bg-[#F8FAFC] p-3">
+                          <p className="mb-2 text-[11px] font-semibold text-[#475467]">Gambar pendukung yang diambil dari PDF</p>
+                          <img
+                            src={draft.image_url}
+                            alt={draft.image_alt || 'Gambar pendukung soal'}
+                            referrerPolicy="no-referrer"
+                            className="max-h-48 w-auto rounded-lg border border-[#E5EBF0] object-contain"
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#D0D5DD] bg-[#F8FAFC] p-3">
+                          <p className="text-[11px] text-[#667085]">
+                            {draft.has_illustration
+                              ? 'Ilustrasi terdeteksi tetapi belum dapat dipisahkan otomatis. Bapak dapat menambahkan gambarnya.'
+                              : 'Tidak ada gambar terpisah untuk soal ini.'}
+                          </p>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-[#3430A8] shadow-sm">
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            Tambah gambar
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) void handleImportDraftImage(index, file);
+                                e.currentTarget.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {draft.explanation && (
+                        <p className="rounded-xl bg-[#F8FAFC] p-3 text-[11px] leading-relaxed text-[#667085]">
+                          <strong>Pembahasan:</strong> {draft.explanation}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5EBF0] px-5 py-4 sm:px-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportDrafts([]);
+                      setImportFile(null);
+                      setImportUrl('');
+                    }}
+                    className="rounded-xl border border-[#E5EBF0] px-4 py-2.5 text-xs font-semibold text-[#475467] hover:bg-[#F8FAFC]"
+                  >
+                    Impor ulang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveImportedQuestions()}
+                    disabled={importSaving || importDrafts.every((draft) => !draft.included)}
+                    className="rounded-xl bg-[#1713C7] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#2823D6] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {importSaving ? 'Menyimpan soal...' : 'Simpan soal terpilih ke Bank Soal'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Manual Question Modal */}
       {editorOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D2939]/45 p-4 overflow-y-auto">
