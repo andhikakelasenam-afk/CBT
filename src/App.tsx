@@ -144,7 +144,7 @@ function CbtWorkspace() {
           />
         );
       case 'grading':
-        return isStaff ? <GradingModule /> : <AuditStatusModule />;
+        return isStaff && profile ? <GradingModule profile={profile} /> : <AuditStatusModule />;
       case 'reports':
         return isStaff ? <ReportsModule /> : <AuditStatusModule />;
       case 'users':

@@ -209,3 +209,34 @@ export async function adminUpdateUser(input: {
     body: JSON.stringify(input),
   });
 }
+
+
+export interface AdminPendingExamReset {
+  reset_id: string;
+  attempt_id: string;
+  reset_at: string;
+  student_name: string;
+  exam_title: string;
+  undo_available: boolean;
+}
+
+export async function adminListPendingExamResets(): Promise<AdminPendingExamReset[]> {
+  const result = await apiFetch<{ resets: AdminPendingExamReset[] }>('/api/admin-reset-attempt', {
+    method: 'GET',
+  });
+  return result.resets || [];
+}
+
+export async function adminResetExamAttempt(attemptId: string): Promise<{ result: { reset_id: string; attempt_id: string; reset_at: string; message: string } }> {
+  return apiFetch('/api/admin-reset-attempt', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'reset', attemptId }),
+  });
+}
+
+export async function adminUndoExamAttemptReset(resetId: string): Promise<{ result: { reset_id: string; attempt_id: string; message: string } }> {
+  return apiFetch('/api/admin-reset-attempt', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'undo', resetId }),
+  });
+}
