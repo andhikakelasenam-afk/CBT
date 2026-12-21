@@ -7,6 +7,11 @@ import {
   getGeminiClient,
 } from '../lib/gemini.js';
 import {
+  convertPdfToMarkdown,
+  formatCloudflareErrorMessage,
+  generateCloudflareJson,
+} from '../lib/cloudflareAI.js';
+import {
   readJsonBody,
   sendJson,
   setSecurityHeaders,
@@ -20,6 +25,7 @@ const ImportQuestionSchema = z.object({
   storagePath: z.string().trim().max(500).optional(),
   sourceUrl: z.string().trim().url().max(2048).optional(),
   subjectName: z.string().trim().min(2).max(120),
+  provider: z.enum(['gemini', 'cloudflare']).optional().default('gemini'),
 });
 
 const MAX_PDF_BYTES = 8 * 1024 * 1024;
@@ -406,113 +412,137 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       '- Jangan menebak kunci jawaban. Jika tidak yakin, tandai needs_review=true dan berikan kunci paling masuk akal dengan penjelasan singkat.',
       '- Jika ada gambar/diagram yang penting bagi soal, set has_illustration=true. Isi image_ref hanya jika salah satu referensi gambar berikut benar-benar merupakan gambar yang tepat untuk soal tersebut; jika gambar adalah satu halaman scan penuh atau tidak cocok, kosongkan image_ref.',
       '- image_ref hanya boleh menggunakan ID persis dari daftar di bawah. Jangan membuat ID sendiri.',
+      ...(parsed.data.provider === 'cloudflare'
+        ? ['- MODE CLOUDFLARE: Anda hanya menerima teks/Markdown hasil konversi, bukan file gambar aslinya. Jangan mengisi image_ref untuk soal mana pun; isi image_ref dengan string kosong. Tetap tandai has_illustration=true bila teks atau keterangan gambar menunjukkan soal memakai ilustrasi, agar guru dapat menambahkan gambar manual.']
+        : []),
       '- Jangan menempelkan gambar yang tidak berkaitan ke sebuah soal.',
       '- Sertakan source_page sesuai halaman sumber agar guru mudah memeriksa hasil.',
       '- Jika sebuah soal terpotong, ambigu, atau kunci tidak jelas, tandai needs_review=true.',
       '- Beri topic singkat jika bisa dikenali. Bobot default 10 poin, uraian 20 poin jika tidak disebutkan.',
-      '- Output hanya JSON sesuai skema; jangan masukkan nomor soal ke dalam stem bila nomor dapat dipisahkan.',
+      '- Output hanya objek JSON dengan properti tingkat atas questions berupa array. Setiap elemen harus memiliki question_type, difficulty, topic, stem, points, options, correct_choice, correct_choices, match_left, match_right, match_pairs, accepted_answers, keywords, rubric, explanation, source_page, image_ref, image_alt, has_illustration, dan needs_review.', 
+      '- question_type harus salah satu: pg, pg_kompleks, benar_salah, menjodohkan, isian_singkat, uraian. difficulty harus mudah, sedang, atau sulit.',
+      '- options adalah array objek {id,text}; pasangan menjodohkan menggunakan match_left/match_right array {id,text} serta match_pairs array {left_id,right_id}. Untuk properti yang tidak relevan, gunakan array kosong atau string kosong.',
+      '- Output JSON harus berbentuk {"questions":[...]}, tanpa pembungkus properti response dan tanpa markdown.',
+      '- Jangan masukkan nomor soal ke dalam stem bila nomor dapat dipisahkan.',
       '',
       'Referensi gambar yang berhasil dipisahkan:',
       imageContext,
       '',
-      'Teks hasil pembacaan awal PDF (untuk membantu nomor halaman dan pemisahan soal):\n' + extractedText.slice(0, 26000),
+      'Teks hasil pembacaan awal PDF (untuk membantu nomor halaman dan pemisahan soal):\n' +
+        extractedText.slice(0, parsed.data.provider === 'cloudflare' ? 6000 : 26000),
     ].join('\n');
 
-    const input: Array<Record<string, unknown>> = [
-      { type: 'text', text: prompt },
-      {
-        type: 'document',
-        mime_type: 'application/pdf',
-        data: buffer.toString('base64'),
-      },
-    ];
-    for (const image of imageAssets) {
-      input.push(
-        { type: 'text', text: 'Referensi aset gambar ' + image.ref + '. Gunakan ref ini hanya jika gambar tersebut benar-benar bagian dari soal.' },
-        { type: 'image', mime_type: 'image/png', data: Buffer.from(image.data).toString('base64') },
-      );
-    }
-
-    const ai = getGeminiClient();
-    const interaction = await ai.interactions.create({
-      model: GEMINI_TEXT_MODEL,
-      system_instruction:
-        'Anda adalah spesialis digitalisasi naskah ujian sekolah dasar Indonesia. Anda sangat teliti dalam membaca naskah, memisahkan butir soal, mengenali jenis soal, mempertahankan gambar, dan tidak mengarang isi.',
-      input,
-      generation_config: { thinking_level: 'medium' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            questions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  question_type: { type: 'string', enum: ['pg', 'pg_kompleks', 'benar_salah', 'menjodohkan', 'isian_singkat', 'uraian'] },
-                  difficulty: { type: 'string', enum: ['mudah', 'sedang', 'sulit'] },
-                  topic: { type: 'string' },
-                  stem: { type: 'string' },
-                  points: { type: 'number' },
-                  options: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: { id: { type: 'string' }, text: { type: 'string' } },
-                      required: ['id', 'text'],
+    let jsonText = '';
+    if (parsed.data.provider === 'cloudflare') {
+      const markdown = await convertPdfToMarkdown(buffer, parsed.data.fileName);
+      const cloudflarePrompt = [
+        prompt,
+        '',
+        'HASIL KONVERSI PDF KE MARKDOWN DARI CLOUDFLARE (termasuk teks dan keterangan visual jika tersedia):',
+        markdown.slice(0, 18000),
+        '',
+        'Gunakan teks Markdown ini sebagai sumber utama. Jika isi PDF berupa scan atau keterangan visual tidak cukup jelas, jangan mengarang; tandai needs_review=true.',
+      ].join('\n');
+      jsonText = await generateCloudflareJson(cloudflarePrompt);
+    } else {
+      const input: Array<Record<string, unknown>> = [
+        { type: 'text', text: prompt },
+        {
+          type: 'document',
+          mime_type: 'application/pdf',
+          data: buffer.toString('base64'),
+        },
+      ];
+      for (const image of imageAssets) {
+        input.push(
+          { type: 'text', text: 'Referensi aset gambar ' + image.ref + '. Gunakan ref ini hanya jika gambar tersebut benar-benar bagian dari soal.' },
+          { type: 'image', mime_type: 'image/png', data: Buffer.from(image.data).toString('base64') },
+        );
+      }
+  
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: GEMINI_TEXT_MODEL,
+        system_instruction:
+          'Anda adalah spesialis digitalisasi naskah ujian sekolah dasar Indonesia. Anda sangat teliti dalam membaca naskah, memisahkan butir soal, mengenali jenis soal, mempertahankan gambar, dan tidak mengarang isi.',
+        input,
+        generation_config: { thinking_level: 'medium' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              questions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    question_type: { type: 'string', enum: ['pg', 'pg_kompleks', 'benar_salah', 'menjodohkan', 'isian_singkat', 'uraian'] },
+                    difficulty: { type: 'string', enum: ['mudah', 'sedang', 'sulit'] },
+                    topic: { type: 'string' },
+                    stem: { type: 'string' },
+                    points: { type: 'number' },
+                    options: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: { id: { type: 'string' }, text: { type: 'string' } },
+                        required: ['id', 'text'],
+                      },
                     },
-                  },
-                  correct_choice: { type: 'string' },
-                  correct_choices: { type: 'array', items: { type: 'string' } },
-                  match_left: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: { id: { type: 'string' }, text: { type: 'string' } },
-                      required: ['id', 'text'],
+                    correct_choice: { type: 'string' },
+                    correct_choices: { type: 'array', items: { type: 'string' } },
+                    match_left: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: { id: { type: 'string' }, text: { type: 'string' } },
+                        required: ['id', 'text'],
+                      },
                     },
-                  },
-                  match_right: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: { id: { type: 'string' }, text: { type: 'string' } },
-                      required: ['id', 'text'],
+                    match_right: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: { id: { type: 'string' }, text: { type: 'string' } },
+                        required: ['id', 'text'],
+                      },
                     },
-                  },
-                  match_pairs: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: { left_id: { type: 'string' }, right_id: { type: 'string' } },
-                      required: ['left_id', 'right_id'],
+                    match_pairs: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: { left_id: { type: 'string' }, right_id: { type: 'string' } },
+                        required: ['left_id', 'right_id'],
+                      },
                     },
+                    accepted_answers: { type: 'array', items: { type: 'string' } },
+                    keywords: { type: 'array', items: { type: 'string' } },
+                    rubric: { type: 'string' },
+                    explanation: { type: 'string' },
+                    source_page: { type: 'integer' },
+                    image_ref: { type: 'string' },
+                    image_alt: { type: 'string' },
+                    has_illustration: { type: 'boolean' },
+                    needs_review: { type: 'boolean' },
                   },
-                  accepted_answers: { type: 'array', items: { type: 'string' } },
-                  keywords: { type: 'array', items: { type: 'string' } },
-                  rubric: { type: 'string' },
-                  explanation: { type: 'string' },
-                  source_page: { type: 'integer' },
-                  image_ref: { type: 'string' },
-                  image_alt: { type: 'string' },
-                  has_illustration: { type: 'boolean' },
-                  needs_review: { type: 'boolean' },
+                  required: ['question_type', 'stem'],
                 },
-                required: ['question_type', 'stem'],
               },
             },
+            required: ['questions'],
           },
-          required: ['questions'],
         },
-      },
-    });
+      });
+  
+  
+      jsonText = (interaction.output_text || '').trim();
+    }
 
-    const jsonText = (interaction.output_text || '').trim();
     if (!jsonText) {
-      sendJson(res, 502, { error: 'Gemini tidak berhasil menyusun soal. Coba unggah PDF yang lebih jelas.' });
+      sendJson(res, 502, { error: parsed.data.provider === 'cloudflare' ? 'Cloudflare tidak berhasil menyusun soal. Coba unggah PDF yang lebih jelas atau gunakan Gemini.' : 'Gemini tidak berhasil menyusun soal. Coba unggah PDF yang lebih jelas.' });
       return;
     }
 
@@ -520,14 +550,22 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
     try {
       parsedOutput = JSON.parse(jsonText) as { questions?: ParsedQuestion[] };
     } catch {
-      sendJson(res, 502, { error: 'Hasil analisis Gemini tidak berbentuk JSON yang valid. Coba ulangi impor.' });
+      sendJson(res, 502, { error: 'Hasil analisis AI tidak berbentuk JSON yang valid. Coba ulangi impor.' });
       return;
+    }
+
+    // Some Workers AI JSON-mode responses wrap the requested object in a "response" field.
+    if (!Array.isArray(parsedOutput.questions)) {
+      const wrapped = (parsedOutput as unknown as { response?: { questions?: ParsedQuestion[] } }).response;
+      if (Array.isArray(wrapped?.questions)) parsedOutput = wrapped;
     }
 
     const normalized = (parsedOutput.questions || [])
       .filter((question) => typeof question.stem === 'string' && question.stem.trim().length > 0)
       .slice(0, 200)
-      .map(normalizeQuestion);
+      .map((question) =>
+        normalizeQuestion(parsed.data.provider === 'cloudflare' ? { ...question, image_ref: null } : question),
+      );
 
     if (normalized.length === 0) {
       sendJson(res, 422, { error: 'Tidak ada butir soal yang berhasil dikenali dari PDF ini.' });
@@ -538,9 +576,9 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
     const signedImageByRef = new Map<string, string>();
     const uploadWarnings: string[] = [];
 
-    const refs = Array.from(
-      new Set(normalized.map((question) => question.image_ref).filter(Boolean) as string[]),
-    );
+    const refs = parsed.data.provider === 'cloudflare'
+      ? []
+      : Array.from(new Set(normalized.map((question) => question.image_ref).filter(Boolean) as string[]));
     for (const ref of refs) {
       const image = imageByRef.get(ref);
       if (!image) {
@@ -577,6 +615,11 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       image_ref: undefined,
     }));
 
+    const warnings = [...uploadWarnings];
+    if (parsed.data.provider === 'cloudflare') {
+      warnings.push('Draf disusun dengan Cloudflare AI dari teks/Markdown PDF. Periksa kembali soal bergambar, grafik, dan diagram; tambahkan gambar secara manual bila diperlukan.');
+    }
+
     sendJson(res, 200, {
       fileName: parsed.data.fileName,
       pageCount,
@@ -584,11 +627,17 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       extractedImageCount: imageAssets.length,
       skippedPageScanImages,
       questions,
-      warning: uploadWarnings.length ? uploadWarnings.join(' ') : null,
+      warning: warnings.length ? warnings.join(' ') : null,
     });
   } catch (err) {
     if (err instanceof HttpAuthError) {
       sendJson(res, err.status, { error: err.message });
+      return;
+    }
+    const rawMessage = err instanceof Error ? err.message : '';
+    if (/CLOUDFLARE_/.test(rawMessage)) {
+      const mapped = formatCloudflareErrorMessage(err);
+      sendJson(res, mapped.status, { error: mapped.message });
       return;
     }
     if (err instanceof Error && /timed out|abort/i.test(err.message)) {
@@ -600,7 +649,6 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       return;
     }
     const mapped = formatGeminiErrorMessage(err);
-    const rawMessage = err instanceof Error ? err.message : '';
     const isGeminiServiceError = /API_KEY_INVALID|RESOURCE_EXHAUSTED|429|quota|NOT_FOUND|404|PERMISSION_DENIED/i.test(rawMessage);
     sendJson(res, isGeminiServiceError ? mapped.status : 400, {
       error: isGeminiServiceError ? mapped.message : rawMessage || 'Gagal memproses soal dari PDF.',
