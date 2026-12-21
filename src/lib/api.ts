@@ -240,3 +240,10 @@ export async function adminUndoExamAttemptReset(resetId: string): Promise<{ resu
     body: JSON.stringify({ action: 'undo', resetId }),
   });
 }
+
+export async function adminDeleteExamAttemptReset(resetId: string): Promise<{ result: { reset_id: string; attempt_id: string; message: string } }> {
+  return apiFetch('/api/admin-reset-attempt', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'delete', resetId }),
+  });
+}
