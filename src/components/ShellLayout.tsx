@@ -65,6 +65,13 @@ export function ShellLayout({
 
   const effectiveRole: 'admin' | 'guru' | 'siswa' | 'guest' = profile?.role || 'guest';
   const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(effectiveRole));
+  const mobileItems =
+    effectiveRole === 'siswa'
+      ? visibleItems.filter((item) => ['dashboard', 'student-exams', 'audit'].includes(item.id))
+      : effectiveRole === 'guest'
+        ? visibleItems.filter((item) => ['dashboard', 'audit'].includes(item.id))
+        : visibleItems.filter((item) => ['dashboard', 'materials', 'exams', 'reports'].includes(item.id));
+  const activeLabel = visibleItems.find((item) => item.id === activeSection)?.label || 'Beranda';
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-white px-5 py-6">
@@ -190,18 +197,24 @@ export function ShellLayout({
       {/* Main area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[#E5EBF0] bg-white/95 backdrop-blur px-4 sm:px-6 lg:px-8 py-3.5">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-white/10 bg-[#1713C7] text-white shadow-[0_8px_24px_rgba(23,19,199,0.16)] backdrop-blur px-4 sm:px-6 lg:px-8 py-3.5 lg:border-[#E5EBF0] lg:bg-white lg:text-[#1D2939] lg:shadow-none">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden rounded-xl p-2 text-[#5B6778] hover:bg-[#F2F5F7] shrink-0"
+              className="lg:hidden rounded-xl p-2 text-white hover:bg-white/10 shrink-0"
               aria-label="Buka navigasi"
             >
               <Menu className="h-5 w-5" />
             </button>
 
-            <div className="relative flex-1 max-w-md">
+            <div className="min-w-0 flex-1 lg:hidden">
+              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/65">CBT Cerdas · Kelas 6</p>
+              <p className="truncate text-base font-bold leading-tight text-white">{activeLabel}</p>
+              <p className="truncate text-[10px] text-white/70">{profile?.full_name || 'Selamat datang di ruang belajar'}</p>
+            </div>
+
+            <div className="relative hidden flex-1 max-w-md lg:block">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
               <input
                 type="search"
@@ -225,8 +238,8 @@ export function ShellLayout({
             </button>
 
             {profile ? (
-              <div className="flex items-center gap-2.5 rounded-2xl bg-white border border-[#E5EBF0] pl-2 pr-3 py-1.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EAF6F4] text-xs font-bold text-[#2E7D71] shrink-0">
+              <div className="flex items-center gap-2.5 rounded-2xl border border-white/20 bg-white/10 pl-1 pr-1 py-1 lg:border-[#E5EBF0] lg:bg-white lg:pl-2 lg:pr-3 lg:py-1.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-bold text-[#1713C7] shrink-0 lg:bg-[#EAF6F4] lg:text-[#2E7D71]">
                   {profile.full_name.slice(0, 2).toUpperCase()}
                 </div>
                 <div className="hidden md:block leading-tight min-w-0">
@@ -240,7 +253,7 @@ export function ShellLayout({
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="ml-1 rounded-lg p-1.5 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36] cursor-pointer"
+                  className="ml-1 rounded-lg p-1.5 text-white/85 hover:bg-white/15 hover:text-white cursor-pointer lg:text-[#5B6778] lg:hover:bg-[#FFF0ED] lg:hover:text-[#DC4D36]"
                   title="Keluar"
                   aria-label="Keluar dari akun"
                 >
@@ -251,7 +264,7 @@ export function ShellLayout({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="rounded-xl bg-[#FA6D56] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E5553E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#1713C7] hover:bg-white/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer lg:bg-[#FA6D56] lg:px-4 lg:text-white lg:hover:bg-[#E5553E]"
               >
                 Masuk
               </button>
@@ -259,10 +272,49 @@ export function ShellLayout({
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1360px] w-full mx-auto">
+        <main className="flex-1 px-3 sm:px-6 lg:px-8 py-5 lg:py-6 pb-28 lg:pb-6 max-w-[1360px] w-full mx-auto">
           {children}
         </main>
       </div>
+
+      {/* Mobile bottom navigation inspired by the reference app shell */}
+      <nav
+        aria-label="Navigasi bawah"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#1713C7] px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(23,19,199,0.18)] lg:hidden"
+      >
+        <div className={`grid ${effectiveRole === 'siswa' ? 'grid-cols-4' : effectiveRole === 'guest' ? 'grid-cols-3' : 'grid-cols-5'} items-end gap-1`}>
+          {mobileItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeSection === item.id;
+            const featured = item.id === (effectiveRole === 'siswa' ? 'student-exams' : 'exams');
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className="flex min-w-0 flex-col items-center justify-end gap-1 rounded-xl py-1 text-[10px] font-semibold text-white/75 transition-colors hover:text-white"
+              >
+                <span className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${featured ? 'h-11 w-11 -translate-y-2 bg-[#62D2E8] text-[#1713C7] shadow-lg' : active ? 'bg-white/20 text-white' : 'text-white/75'}`}>
+                  <Icon className={featured ? 'h-5 w-5' : 'h-[18px] w-[18px]'} />
+                </span>
+                <span className={`max-w-full truncate ${active ? 'text-white' : 'text-white/65'}`}>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex min-w-0 flex-col items-center justify-end gap-1 rounded-xl py-1 text-[10px] font-semibold text-white/75 transition-colors hover:text-white"
+            aria-label="Buka semua menu"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-full text-white/75">
+              <Menu className="h-[18px] w-[18px]" />
+            </span>
+            <span>Menu</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
