@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { NavSectionId } from './types/cbt';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShellLayout } from './components/ShellLayout';
@@ -18,11 +18,45 @@ import { ReportsModule } from './components/ReportsModule';
 import { UsersAndClassesModule } from './components/UsersAndClassesModule';
 import { AuditStatusModule } from './components/AuditStatusModule';
 
+const NAV_SECTION_IDS: NavSectionId[] = [
+  'dashboard',
+  'materials',
+  'questions',
+  'exams',
+  'student-exams',
+  'grading',
+  'reports',
+  'users',
+  'audit',
+];
+
+function getInitialActiveSection(): NavSectionId {
+  if (typeof window === 'undefined') return 'dashboard';
+
+  try {
+    const savedSection = window.sessionStorage.getItem('cbt-active-section');
+    return NAV_SECTION_IDS.includes(savedSection as NavSectionId)
+      ? (savedSection as NavSectionId)
+      : 'dashboard';
+  } catch {
+    return 'dashboard';
+  }
+}
+
 function CbtWorkspace() {
   const { profile, authLoading, supabaseReady, signOut, passwordRecovery } = useAuth();
-  const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
+  const [activeSection, setActiveSection] = useState<NavSectionId>(getInitialActiveSection);
   const [showLogin, setShowLogin] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Keep the selected module when the user reloads the current browser tab.
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('cbt-active-section', activeSection);
+    } catch {
+      // The app remains usable when browser storage is unavailable.
+    }
+  }, [activeSection]);
 
   if (authLoading) {
     return (
