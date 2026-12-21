@@ -148,11 +148,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await supabase.auth.updateUser({ password });
     if (error) throw new Error(error.message);
     if (data.user) {
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .update({ must_change_password: false })
-        .eq('id', data.user.id);
-      if (profileError) throw new Error('Kata sandi sudah diperbarui, tetapi status akun belum berhasil diselesaikan. Muat ulang halaman dan coba lagi.');
+      // A database trigger clears must_change_password only when Auth actually
+      // changes encrypted_password, so clients cannot bypass the requirement.
       await loadProfile(data.user.id);
     }
   }, [loadProfile]);
