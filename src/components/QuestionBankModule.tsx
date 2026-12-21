@@ -111,6 +111,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importUrl, setImportUrl] = useState('');
   const [importSubjectId, setImportSubjectId] = useState('');
+  const [importAiProvider, setImportAiProvider] = useState<'gemini' | 'cloudflare'>('gemini');
   const [importBusy, setImportBusy] = useState(false);
   const [importSaving, setImportSaving] = useState(false);
   const [importErrorMsg, setImportErrorMsg] = useState<string | null>(null);
@@ -415,15 +416,17 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
       const result = await importQuestionsViaServer({
         ...source,
         subjectName: selectedSubject.name,
+        provider: importAiProvider,
       });
       setImportDrafts(result.questions.map((question) => ({ ...question, included: true })));
       setImportFile(null);
-      setImportNoticeMsg(
-        result.warning ||
-          (result.skippedPageScanImages > 0
-            ? result.skippedPageScanImages + ' halaman berupa scan penuh. Gambar pada halaman tersebut mungkin perlu ditambahkan manual saat meninjau soal.'
-            : null),
-      );
+      const notices = [result.warning];
+      if (importAiProvider === 'cloudflare') {
+        notices.push('Mode Cloudflare cocok untuk PDF dengan lapisan teks. Untuk scan penuh, grafik, atau diagram yang sulit dibaca, gunakan Gemini dan periksa kembali hasilnya.');
+      } else if (result.skippedPageScanImages > 0) {
+        notices.push(result.skippedPageScanImages + ' halaman berupa scan penuh. Gambar pada halaman tersebut mungkin perlu ditambahkan manual saat meninjau soal.');
+      }
+      setImportNoticeMsg(notices.filter(Boolean).join(' '));
       setSuccessMsg(
         result.questionCount + ' soal berhasil dibaca dari ' + result.pageCount + ' halaman. Periksa draf sebelum menyimpannya.',
       );
@@ -895,6 +898,21 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                       <option key={subject.id} value={subject.id}>{subject.name}</option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">AI untuk membaca dan menyusun soal</label>
+                  <select
+                    value={importAiProvider}
+                    onChange={(e) => setImportAiProvider(e.target.value as 'gemini' | 'cloudflare')}
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-3 text-sm"
+                  >
+                    <option value="gemini">Gemini — PDF dan gambar/diagram</option>
+                    <option value="cloudflare">Cloudflare Workers AI — PDF berbasis teks</option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
+                    Gemini tetap pilihan utama untuk scan dan soal bergambar. Cloudflare mengubah PDF menjadi teks/Markdown lalu menyusun draf; gambar perlu diperiksa dan mungkin ditambahkan manual.
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#F2F4F7] p-1">
