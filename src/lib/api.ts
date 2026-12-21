@@ -85,6 +85,43 @@ export async function importMaterialFromUrl(input: {
   });
 }
 
+export interface ImportedQuestionDraft {
+  question_type: QuestionType;
+  difficulty: DifficultyLevel;
+  topic: string | null;
+  stem: string;
+  points: number;
+  options_json: QuestionOptionsJson;
+  answer_key_json: AnswerKeyJson;
+  rubric: string | null;
+  explanation: string | null;
+  source_page: number | null;
+  image_url: string | null;
+  image_alt: string | null;
+  has_illustration: boolean;
+  needs_review: boolean;
+}
+
+export async function importQuestionsViaServer(input: {
+  fileName: string;
+  storagePath?: string;
+  sourceUrl?: string;
+  subjectName: string;
+}): Promise<{
+  fileName: string;
+  pageCount: number;
+  questionCount: number;
+  extractedImageCount: number;
+  skippedPageScanImages: number;
+  questions: ImportedQuestionDraft[];
+  warning: string | null;
+}> {
+  return apiFetch('/api/import-questions', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 export interface GeneratedQuestionDraft {
   question_type: QuestionType;
   difficulty: DifficultyLevel;
