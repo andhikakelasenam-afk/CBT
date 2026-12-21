@@ -434,14 +434,31 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
 
     let jsonText = '';
     if (parsed.data.provider === 'cloudflare') {
-      const markdown = await convertPdfToMarkdown(buffer, parsed.data.fileName);
+      // Word-exported PDFs usually contain a selectable text layer. We already
+      // extract that text above with unpdf, so do not make Cloudflare's
+      // toMarkdown conversion a hard dependency for these documents.
+      let markdown = '';
+      try {
+        markdown = await convertPdfToMarkdown(buffer, parsed.data.fileName);
+      } catch (conversionError) {
+        if (extractedText.length < 40) {
+          // For scanned/image-only PDFs there is no useful local text fallback.
+          throw conversionError;
+        }
+        console.warn(
+          '[Cloudflare AI] PDF conversion failed; falling back to locally extracted PDF text.',
+          conversionError instanceof Error ? conversionError.message : String(conversionError),
+        );
+        markdown = extractedText;
+      }
+
       const cloudflarePrompt = [
         prompt,
         '',
-        'HASIL KONVERSI PDF KE MARKDOWN DARI CLOUDFLARE (termasuk teks dan keterangan visual jika tersedia):',
+        'HASIL PEMBACAAN PDF (Cloudflare Markdown jika tersedia, atau teks hasil ekstraksi PDF lokal):',
         markdown.slice(0, 18000),
         '',
-        'Gunakan teks Markdown ini sebagai sumber utama. Jika isi PDF berupa scan atau keterangan visual tidak cukup jelas, jangan mengarang; tandai needs_review=true.',
+        'Gunakan teks dokumen ini sebagai sumber utama. Jika isi PDF berupa scan atau keterangan visual tidak cukup jelas, jangan mengarang; tandai needs_review=true.',
       ].join('\n');
       jsonText = await generateCloudflareJson(cloudflarePrompt);
     } else {
