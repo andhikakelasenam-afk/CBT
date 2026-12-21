@@ -1,0 +1,6 @@
+{
+  "name": "CBT Cerdas Kelas 6 SD",
+  "description": "Platform ujian berbasis komputer (CBT) terintegrasi Supabase, ekstraksi materi PDF, pembuatan soal AI Gemini, penilaian otomatis & manual, serta siap deploy ke GitHub dan Vercel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

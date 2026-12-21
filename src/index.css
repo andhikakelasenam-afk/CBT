@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-teal-brand: #4FB3A2;
+  --color-teal-deep: #2E7D71;
+  --color-teal-soft: #EAF6F4;
+  --color-coral-brand: #FA6D56;
+  --color-coral-deep: #DC4D36;
+  --color-coral-soft: #FFF0ED;
+  --color-marigold: #F6C422;
+  --color-marigold-deep: #9A6D00;
+  --color-canvas: #F2F5F7;
+  --color-ink: #1D2939;
+  --color-ink-muted: #5B6778;
+  --color-hairline: #E5EBF0;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background-color: var(--color-canvas);
+  }
+
+  h1, h2, h3, h4, nav, button {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Custom subtle scrollbars for exam grids & sidebars */
+.cbt-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.cbt-scroll::-webkit-scrollbar-thumb {
+  background-color: #CBD5E1;
+  border-radius: 9999px;
+}
+.cbt-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

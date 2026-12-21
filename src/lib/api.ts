@@ -1,0 +1,150 @@
+import type {
+  AnswerKeyJson,
+  DifficultyLevel,
+  HealthResponse,
+  QuestionOptionsJson,
+  QuestionType,
+} from '../types/cbt';
+import { supabase } from './supabase';
+
+async function getAccessToken(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token || null;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}, requireAuth = true): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init.headers as Record<string, string>) || {}),
+  };
+
+  if (requireAuth) {
+    const token = await getAccessToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const response = await fetch(path, { ...init, headers });
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+
+  if (!response.ok) {
+    const errMsg =
+      typeof payload.error === 'string'
+        ? payload.error
+        : `Permintaan gagal (kode ${response.status}).`;
+    throw new Error(errMsg);
+  }
+  return payload as T;
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  return apiFetch<HealthResponse>('/api/health', { method: 'GET' }, false);
+}
+
+export interface ExtractPdfResult {
+  fileName: string;
+  pageCount: number;
+  fileSizeBytes: number;
+  extractedText: string;
+  summary: string | null;
+  usedOcrFallback: boolean;
+  warning: string | null;
+}
+
+export async function extractPdfViaServer(input: {
+  fileName: string;
+  base64Data: string;
+  generateSummary: boolean;
+  subjectName?: string;
+}): Promise<ExtractPdfResult> {
+  return apiFetch<ExtractPdfResult>('/api/extract-pdf', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface GeneratedQuestionDraft {
+  question_type: QuestionType;
+  difficulty: DifficultyLevel;
+  topic: string;
+  stem: string;
+  points: number;
+  options_json: QuestionOptionsJson;
+  answer_key_json: AnswerKeyJson;
+  rubric: string | null;
+  explanation: string | null;
+  source: 'ai_gemini';
+}
+
+export async function generateQuestionsViaServer(input: {
+  subjectName: string;
+  topic: string;
+  materialText?: string;
+  questionCount: number;
+  difficulty: DifficultyLevel;
+  questionTypes: QuestionType[];
+}): Promise<{ questions: GeneratedQuestionDraft[]; model: string }> {
+  return apiFetch('/api/generate-questions', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function suggestEssayGradeViaServer(input: {
+  stem: string;
+  studentAnswer: string;
+  rubric?: string;
+  maxPoints: number;
+}): Promise<{ suggestedScore: number; feedback: string; reasoning: string; model: string }> {
+  return apiFetch('/api/grade-essay', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function saveManualGradeViaServer(input: {
+  attemptId: string;
+  answerId: string;
+  scoreAwarded: number;
+  teacherFeedback: string;
+}): Promise<{ scoreAwarded: number }> {
+  return apiFetch('/api/grade-attempt', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function adminCreateUser(input: {
+  email: string;
+  password: string;
+  fullName: string;
+  role: 'admin' | 'guru' | 'siswa';
+  nisnNip?: string | null;
+  classId?: string | null;
+}) {
+  return apiFetch('/api/admin-users', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function adminUpdateUser(input: {
+  userId: string;
+  fullName?: string;
+  role?: 'admin' | 'guru' | 'siswa';
+  nisnNip?: string | null;
+  classId?: string | null;
+  isActive?: boolean;
+}) {
+  return apiFetch('/api/admin-users', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}

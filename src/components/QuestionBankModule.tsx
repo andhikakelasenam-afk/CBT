@@ -1,0 +1,948 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ImagePlus,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  AnswerKeyJson,
+  ChoiceOption,
+  DifficultyLevel,
+  MaterialItem,
+  Profile,
+  QuestionItem,
+  QuestionOptionsJson,
+  QuestionType,
+  SubjectItem,
+} from '../types/cbt';
+import { generateQuestionsViaServer, type GeneratedQuestionDraft } from '../lib/api';
+import { STORAGE_BUCKET, supabase } from '../lib/supabase';
+import { DIFFICULTY_LABELS, isSafeMediaUrl, QUESTION_TYPE_LABELS } from '../lib/utils';
+
+interface QuestionBankModuleProps {
+  profile: Profile;
+  searchQuery: string;
+}
+
+const ALL_TYPES: QuestionType[] = [
+  'pg',
+  'pg_kompleks',
+  'benar_salah',
+  'menjodohkan',
+  'isian_singkat',
+  'uraian',
+];
+
+export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleProps) {
+  const [questions, setQuestions] = useState<QuestionItem[]>([]);
+  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  const [materials, setMaterials] = useState<MaterialItem[]>([]);
+  const [filterType, setFilterType] = useState<QuestionType | 'all'>('all');
+  const [filterSubject, setFilterSubject] = useState<string>('all');
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Manual editor modal
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [qType, setQType] = useState<QuestionType>('pg');
+  const [subjectId, setSubjectId] = useState('');
+  const [materialId, setMaterialId] = useState('');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('sedang');
+  const [topic, setTopic] = useState('');
+  const [stem, setStem] = useState('');
+  const [points, setPoints] = useState(10);
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageAlt, setImageAlt] = useState('');
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [choices, setChoices] = useState<ChoiceOption[]>([
+    { id: 'A', text: '' },
+    { id: 'B', text: '' },
+    { id: 'C', text: '' },
+    { id: 'D', text: '' },
+  ]);
+  const [pgCorrect, setPgCorrect] = useState('A');
+  const [pgComplexCorrect, setPgComplexCorrect] = useState<string[]>(['A']);
+  const [bsCorrect, setBsCorrect] = useState<'B' | 'S'>('B');
+  const [matchLeft, setMatchLeft] = useState<ChoiceOption[]>([
+    { id: 'L1', text: '' },
+    { id: 'L2', text: '' },
+    { id: 'L3', text: '' },
+  ]);
+  const [matchRight, setMatchRight] = useState<ChoiceOption[]>([
+    { id: 'R1', text: '' },
+    { id: 'R2', text: '' },
+    { id: 'R3', text: '' },
+  ]);
+  const [matchPairs, setMatchPairs] = useState<Record<string, string>>({ L1: 'R1', L2: 'R2', L3: 'R3' });
+  const [acceptedShort, setAcceptedShort] = useState('');
+  const [rubric, setRubric] = useState('');
+  const [explanation, setExplanation] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // AI Gemini Generator modal
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiSubjectId, setAiSubjectId] = useState('');
+  const [aiMaterialId, setAiMaterialId] = useState('');
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiCount, setAiCount] = useState(5);
+  const [aiDifficulty, setAiDifficulty] = useState<DifficultyLevel>('sedang');
+  const [aiTypes, setAiTypes] = useState<QuestionType[]>(['pg', 'benar_salah', 'isian_singkat']);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiDrafts, setAiDrafts] = useState<GeneratedQuestionDraft[]>([]);
+  const [aiSavingAll, setAiSavingAll] = useState(false);
+
+  const loadData = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [qRes, sRes, mRes] = await Promise.all([
+        supabase
+          .from('questions')
+          .select(
+            '*, subject:subjects(name, code, accent_color), answer_key:question_answer_keys(answer_key_json, rubric, explanation)',
+          )
+          .order('created_at', { ascending: false }),
+        supabase.from('subjects').select('*').order('name'),
+        supabase.from('materials').select('id, title, subject_id, extracted_text').order('created_at', { ascending: false }),
+      ]);
+      if (qRes.error) throw qRes.error;
+      if (sRes.error) throw sRes.error;
+      const subjList = (sRes.data || []) as SubjectItem[];
+      setQuestions((qRes.data || []) as QuestionItem[]);
+      setSubjects(subjList);
+      setMaterials((mRes.data || []) as MaterialItem[]);
+      if (!subjectId && subjList.length > 0) setSubjectId(subjList[0].id);
+      if (!aiSubjectId && subjList.length > 0) setAiSubjectId(subjList[0].id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat bank soal.');
+    } finally {
+      setLoading(false);
+    }
+  }, [subjectId, aiSubjectId]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const handleImageUpload = async (file: File) => {
+    if (!supabase) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setErrorMsg('Format gambar harus PNG, JPG, atau WebP.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setErrorMsg('Ukuran gambar maksimal 4 MB.');
+      return;
+    }
+    setUploadingImg(true);
+    setErrorMsg(null);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `question-images/${profile.id}/${Date.now()}_${safeName}`;
+      const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, file, {
+        contentType: file.type,
+      });
+      if (error) throw error;
+      const { data: signed } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .createSignedUrl(path, 60 * 60 * 24 * 365);
+      if (signed?.signedUrl) {
+        setImageUrl(signed.signedUrl);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunggah gambar soal.');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
+  const resetForm = () => {
+    setStem('');
+    setTopic('');
+    setImageUrl('');
+    setImageAlt('');
+    setAcceptedShort('');
+    setRubric('');
+    setExplanation('');
+    setPoints(qType === 'uraian' ? 20 : 10);
+    setChoices([
+      { id: 'A', text: '' },
+      { id: 'B', text: '' },
+      { id: 'C', text: '' },
+      { id: 'D', text: '' },
+    ]);
+  };
+
+  const handleSaveManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !subjectId) return;
+    if (imageUrl && !isSafeMediaUrl(imageUrl)) {
+      setErrorMsg('URL gambar harus menggunakan protokol http:// atau https://.');
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      let optionsJson: QuestionOptionsJson = null;
+      let answerKeyJson: AnswerKeyJson = {};
+
+      if (qType === 'pg') {
+        optionsJson = choices;
+        answerKeyJson = { correct: pgCorrect };
+      } else if (qType === 'pg_kompleks') {
+        optionsJson = choices;
+        answerKeyJson = { correct: pgComplexCorrect.length ? pgComplexCorrect : ['A'] };
+      } else if (qType === 'benar_salah') {
+        optionsJson = [
+          { id: 'B', text: 'Benar' },
+          { id: 'S', text: 'Salah' },
+        ];
+        answerKeyJson = { correct: bsCorrect };
+      } else if (qType === 'menjodohkan') {
+        optionsJson = { left: matchLeft, right: matchRight };
+        answerKeyJson = { pairs: matchPairs };
+      } else if (qType === 'isian_singkat') {
+        optionsJson = null;
+        answerKeyJson = {
+          accepted: acceptedShort
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean),
+          case_sensitive: false,
+        };
+      } else {
+        optionsJson = null;
+        answerKeyJson = {
+          keywords: rubric
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean),
+        };
+      }
+
+      const { data: inserted, error: qErr } = await supabase
+        .from('questions')
+        .insert({
+          subject_id: subjectId,
+          material_id: materialId || null,
+          question_type: qType,
+          difficulty,
+          topic: topic.trim() || null,
+          stem: stem.trim(),
+          image_url: imageUrl.trim() || null,
+          image_alt: imageAlt.trim() || null,
+          options_json: optionsJson,
+          points: Number(points) || 10,
+          source: 'manual',
+          created_by: profile.id,
+        })
+        .select('id')
+        .single();
+
+      if (qErr || !inserted) throw qErr || new Error('Gagal menyimpan soal.');
+
+      const { error: kErr } = await supabase.from('question_answer_keys').insert({
+        question_id: inserted.id,
+        answer_key_json: answerKeyJson,
+        rubric: rubric.trim() || null,
+        explanation: explanation.trim() || null,
+      });
+
+      if (kErr) throw kErr;
+
+      setEditorOpen(false);
+      resetForm();
+      setSuccessMsg('Soal dan kunci jawaban terpisah berhasil disimpan ke Supabase.');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan soal.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleGenerateAi = async () => {
+    const subj = subjects.find((s) => s.id === aiSubjectId);
+    if (!subj || !aiTopic.trim() || aiTypes.length === 0) {
+      setErrorMsg('Pilih mata pelajaran, isi topik, dan pilih minimal 1 jenis soal.');
+      return;
+    }
+
+    setAiGenerating(true);
+    setErrorMsg(null);
+    try {
+      const materialText = materials.find((m) => m.id === aiMaterialId)?.extracted_text || '';
+      const res = await generateQuestionsViaServer({
+        subjectName: subj.name,
+        topic: aiTopic.trim(),
+        materialText,
+        questionCount: aiCount,
+        difficulty: aiDifficulty,
+        questionTypes: aiTypes,
+      });
+      setAiDrafts(res.questions);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghasilkan soal dengan AI Gemini.');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const handleSaveAiDrafts = async () => {
+    if (!supabase || aiDrafts.length === 0 || !aiSubjectId) return;
+    setAiSavingAll(true);
+    setErrorMsg(null);
+    try {
+      for (const draft of aiDrafts) {
+        const { data: q, error: qErr } = await supabase
+          .from('questions')
+          .insert({
+            subject_id: aiSubjectId,
+            material_id: aiMaterialId || null,
+            question_type: draft.question_type,
+            difficulty: draft.difficulty,
+            topic: draft.topic,
+            stem: draft.stem,
+            options_json: draft.options_json,
+            points: draft.points,
+            source: 'ai_gemini',
+            created_by: profile.id,
+          })
+          .select('id')
+          .single();
+        if (qErr || !q) throw qErr || new Error('Gagal menyimpan butir soal AI.');
+
+        const { error: kErr } = await supabase.from('question_answer_keys').insert({
+          question_id: q.id,
+          answer_key_json: draft.answer_key_json,
+          rubric: draft.rubric,
+          explanation: draft.explanation,
+        });
+        if (kErr) throw kErr;
+      }
+
+      setSuccessMsg(`${aiDrafts.length} butir soal AI Gemini berhasil disimpan ke bank soal Supabase.`);
+      setAiDrafts([]);
+      setAiOpen(false);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan draft soal AI.');
+    } finally {
+      setAiSavingAll(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!supabase) return;
+    const { error } = await supabase.from('questions').delete().eq('id', id);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+    await loadData();
+  };
+
+  const filtered = questions.filter((q) => {
+    if (filterType !== 'all' && q.question_type !== filterType) return false;
+    if (filterSubject !== 'all' && q.subject_id !== filterSubject) return false;
+    const s = searchQuery.trim().toLowerCase();
+    if (s && !q.stem.toLowerCase().includes(s) && !(q.topic || '').toLowerCase().includes(s)) {
+      return false;
+    }
+    return true;
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1D2939]">Bank Soal (6 Jenis & Gambar)</h1>
+          <p className="mt-1 text-sm text-[#5B6778]">
+            Kunci jawaban disimpan di tabel terpisah <span className="font-mono">question_answer_keys</span> sehingga aman dari inspeksi browser siswa.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setAiOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#4FB3A2] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#3B9687] cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>Buat Soal AI Gemini</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditorOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#FA6D56] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#E5553E] cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Tambah Manual</span>
+          </button>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="flex items-start gap-2 rounded-2xl bg-[#FFF0ED] border border-[#FA6D56]/40 p-4 text-xs text-[#B42318]">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+      {successMsg && (
+        <div className="flex items-start gap-2 rounded-2xl bg-[#EAF6F4] border border-[#4FB3A2]/50 p-4 text-xs text-[#1E5C53]">
+          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Filter toolbar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={filterSubject}
+          onChange={(e) => setFilterSubject(e.target.value)}
+          className="rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-2 text-xs font-medium text-[#1D2939]"
+        >
+          <option value="all">Semua Mata Pelajaran</option>
+          {subjects.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={filterType}
+          onChange={(e) => setFilterType(e.target.value as QuestionType | 'all')}
+          className="rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-2 text-xs font-medium text-[#1D2939]"
+        >
+          <option value="all">Semua Jenis Soal</option>
+          {ALL_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {QUESTION_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+
+        <span className="text-xs text-[#5B6778] tabular-nums ml-auto">
+          Menampilkan {filtered.length} butir soal
+        </span>
+      </div>
+
+      {/* Questions list */}
+      <div className="rounded-3xl bg-white border border-[#E5EBF0] overflow-hidden">
+        {loading ? (
+          <p className="p-6 text-xs text-[#5B6778]">Memuat bank soal dari Supabase...</p>
+        ) : filtered.length === 0 ? (
+          <div className="p-10 text-center text-sm text-[#5B6778]">
+            Belum ada soal yang sesuai filter. Tambahkan secara manual atau gunakan AI Gemini.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#EEF2F6]">
+            {filtered.map((q) => (
+              <div key={q.id} className="p-5 flex items-start justify-between gap-4 hover:bg-[#F8FAFC]/60">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#5B6778]">
+                    <span className="font-semibold text-[#2E7D71]">{QUESTION_TYPE_LABELS[q.question_type]}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{q.subject?.name || 'Umum'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{DIFFICULTY_LABELS[q.difficulty]}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{q.points} poin</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{q.source === 'ai_gemini' ? 'AI Gemini' : 'Manual'}</span>
+                  </div>
+                  <p className="text-sm text-[#1D2939] leading-relaxed">{q.stem}</p>
+                  {q.image_url && isSafeMediaUrl(q.image_url) && (
+                    <img
+                      src={q.image_url}
+                      alt={q.image_alt || 'Gambar pendukung soal'}
+                      referrerPolicy="no-referrer"
+                      className="mt-2 h-28 w-auto rounded-xl border border-[#E5EBF0] object-contain bg-[#F8FAFC]"
+                    />
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleDelete(q.id)}
+                  className="rounded-lg p-2 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36] shrink-0 cursor-pointer"
+                  aria-label="Hapus soal"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Manual Question Modal */}
+      {editorOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D2939]/45 p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-3xl bg-white p-6 sm:p-7 shadow-2xl max-h-[92vh] overflow-y-auto cbt-scroll">
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-lg font-bold text-[#1D2939]">Tambah Soal Manual</h2>
+              <button
+                type="button"
+                onClick={() => setEditorOpen(false)}
+                className="p-1.5 rounded-lg text-[#5B6778] hover:bg-[#F2F5F7] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManual} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Jenis Soal</label>
+                  <select
+                    value={qType}
+                    onChange={(e) => {
+                      const next = e.target.value as QuestionType;
+                      setQType(next);
+                      setPoints(next === 'uraian' ? 20 : 10);
+                    }}
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                  >
+                    {ALL_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {QUESTION_TYPE_LABELS[t]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Mata Pelajaran</label>
+                  <select
+                    value={subjectId}
+                    onChange={(e) => setSubjectId(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                  >
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Kesulitan & Bobot</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={difficulty}
+                      onChange={(e) => setDifficulty(e.target.value as DifficultyLevel)}
+                      className="flex-1 rounded-xl border border-[#E5EBF0] bg-white px-2.5 py-2 text-xs"
+                    >
+                      <option value="mudah">Mudah</option>
+                      <option value="sedang">Sedang</option>
+                      <option value="sulit">Sulit</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={points}
+                      onChange={(e) => setPoints(Number(e.target.value))}
+                      className="w-16 rounded-xl border border-[#E5EBF0] px-2 py-2 text-xs font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Topik / KD</label>
+                  <input
+                    type="text"
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="Contoh: Pecahan Desimal"
+                    className="w-full rounded-xl border border-[#E5EBF0] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Tautan Materi PDF (opsional)</label>
+                  <select
+                    value={materialId}
+                    onChange={(e) => setMaterialId(e.target.value)}
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="">Tanpa materi PDF</option>
+                    {materials.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">Pertanyaan / Stimulus</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={stem}
+                  onChange={(e) => setStem(e.target.value)}
+                  placeholder="Tuliskan butir soal dengan bahasa jelas untuk siswa Kelas 6 SD..."
+                  className="w-full rounded-xl border border-[#E5EBF0] px-3.5 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
+                />
+              </div>
+
+              {/* Gambar soal */}
+              <div className="rounded-2xl bg-[#F8FAFC] p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#1D2939]">Gambar Pendukung (Opsional)</span>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D71] cursor-pointer hover:underline">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>{uploadingImg ? 'Mengunggah...' : 'Upload ke Supabase'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleImageUpload(f);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="url"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="https://... (atau unggah file)"
+                    className="rounded-xl border border-[#E5EBF0] bg-white px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={imageAlt}
+                    onChange={(e) => setImageAlt(e.target.value)}
+                    placeholder="Deskripsi singkat gambar"
+                    className="rounded-xl border border-[#E5EBF0] bg-white px-3 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Dynamic answer options based on question type */}
+              {(qType === 'pg' || qType === 'pg_kompleks') && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold">
+                    Pilihan Jawaban & Kunci ({qType === 'pg' ? 'pilih 1' : 'centang semua yang benar'})
+                  </label>
+                  {choices.map((c, idx) => (
+                    <div key={c.id} className="flex items-center gap-2">
+                      {qType === 'pg' ? (
+                        <input
+                          type="radio"
+                          name="pg-correct"
+                          checked={pgCorrect === c.id}
+                          onChange={() => setPgCorrect(c.id)}
+                        />
+                      ) : (
+                        <input
+                          type="checkbox"
+                          checked={pgComplexCorrect.includes(c.id)}
+                          onChange={(e) => {
+                            setPgComplexCorrect((prev) =>
+                              e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id),
+                            );
+                          }}
+                        />
+                      )}
+                      <span className="w-6 text-xs font-bold text-[#1D2939]">{c.id}.</span>
+                      <input
+                        type="text"
+                        required
+                        value={c.text}
+                        onChange={(e) => {
+                          const next = [...choices];
+                          next[idx] = { ...c, text: e.target.value };
+                          setChoices(next);
+                        }}
+                        placeholder={`Opsi ${c.id}`}
+                        className="flex-1 rounded-xl border border-[#E5EBF0] px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {qType === 'benar_salah' && (
+                <div className="flex items-center gap-4 text-xs">
+                  <span className="font-semibold">Kunci Jawaban:</span>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" checked={bsCorrect === 'B'} onChange={() => setBsCorrect('B')} />
+                    <span>Benar</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" checked={bsCorrect === 'S'} onChange={() => setBsCorrect('S')} />
+                    <span>Salah</span>
+                  </label>
+                </div>
+              )}
+
+              {qType === 'menjodohkan' && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold">Pasangan Kolom Kiri & Kanan</label>
+                  {matchLeft.map((lItem, idx) => (
+                    <div key={lItem.id} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        required
+                        value={lItem.text}
+                        onChange={(e) => {
+                          const next = [...matchLeft];
+                          next[idx] = { ...lItem, text: e.target.value };
+                          setMatchLeft(next);
+                        }}
+                        placeholder={`Pernyataan ${idx + 1}`}
+                        className="col-span-5 rounded-xl border border-[#E5EBF0] px-2.5 py-1.5 text-xs"
+                      />
+                      <select
+                        value={matchPairs[lItem.id] || 'R1'}
+                        onChange={(e) => setMatchPairs((prev) => ({ ...prev, [lItem.id]: e.target.value }))}
+                        className="col-span-2 rounded-xl border border-[#E5EBF0] bg-white px-2 py-1.5 text-xs font-mono"
+                      >
+                        {matchRight.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            → {r.id}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        value={matchRight[idx].text}
+                        onChange={(e) => {
+                          const next = [...matchRight];
+                          next[idx] = { ...next[idx], text: e.target.value };
+                          setMatchRight(next);
+                        }}
+                        placeholder={`Jawaban ${matchRight[idx].id}`}
+                        className="col-span-5 rounded-xl border border-[#E5EBF0] px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {qType === 'isian_singkat' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Variasi Jawaban Benar (pisahkan dengan koma)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={acceptedShort}
+                    onChange={(e) => setAcceptedShort(e.target.value)}
+                    placeholder="Contoh: Soekarno, Ir. Soekarno, Bung Karno"
+                    className="w-full rounded-xl border border-[#E5EBF0] px-3 py-2 text-xs"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  {qType === 'uraian' ? 'Rubrik / Kata Kunci Penilaian Guru' : 'Pembahasan (Opsional)'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={qType === 'uraian' ? rubric : explanation}
+                  onChange={(e) => (qType === 'uraian' ? setRubric(e.target.value) : setExplanation(e.target.value))}
+                  placeholder={qType === 'uraian' ? 'Kata kunci utama yang harus muncul dalam jawaban siswa...' : 'Penjelasan singkat jawaban benar...'}
+                  className="w-full rounded-xl border border-[#E5EBF0] px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(false)}
+                  className="rounded-xl border border-[#E5EBF0] px-4 py-2 text-xs font-semibold text-[#5B6778] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-[#FA6D56] px-5 py-2 text-xs font-semibold text-white hover:bg-[#E5553E] disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? 'Menyimpan...' : 'Simpan Soal'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* AI Gemini Generator Modal */}
+      {aiOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D2939]/45 p-4 overflow-y-auto">
+          <div className="w-full max-w-3xl rounded-3xl bg-white p-6 sm:p-7 shadow-2xl max-h-[92vh] overflow-y-auto cbt-scroll space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-[#1D2939]">Generator Soal AI Gemini</h2>
+                <p className="text-xs text-[#5B6778]">
+                  Berjalan aman melalui server backend (/api/generate-questions) dan meninjau soal sebelum disimpan ke Supabase.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiOpen(false)}
+                className="p-1.5 rounded-lg text-[#5B6778] hover:bg-[#F2F5F7] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Mata Pelajaran</label>
+                <select
+                  value={aiSubjectId}
+                  onChange={(e) => setAiSubjectId(e.target.value)}
+                  className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Materi PDF Sumber (opsional)</label>
+                <select
+                  value={aiMaterialId}
+                  onChange={(e) => setAiMaterialId(e.target.value)}
+                  className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
+                >
+                  <option value="">Kurikulum Merdeka Umum</option>
+                  {materials.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Topik / Materi</label>
+                <input
+                  type="text"
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Contoh: Rantai makanan dan keseimbangan ekosistem"
+                  className="w-full rounded-xl border border-[#E5EBF0] px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Jumlah</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={25}
+                    value={aiCount}
+                    onChange={(e) => setAiCount(Number(e.target.value))}
+                    className="w-full rounded-xl border border-[#E5EBF0] px-3 py-2 text-xs font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Level</label>
+                  <select
+                    value={aiDifficulty}
+                    onChange={(e) => setAiDifficulty(e.target.value as DifficultyLevel)}
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white px-2 py-2 text-xs"
+                  >
+                    <option value="mudah">Mudah</option>
+                    <option value="sedang">Sedang</option>
+                    <option value="sulit">Sulit</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-2">Jenis Soal yang Diminta</label>
+              <div className="flex flex-wrap gap-2">
+                {ALL_TYPES.map((t) => {
+                  const active = aiTypes.includes(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() =>
+                        setAiTypes((prev) =>
+                          prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t],
+                        )
+                      }
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        active ? 'bg-[#4FB3A2] text-white' : 'bg-[#F2F5F7] text-[#475467]'
+                      }`}
+                    >
+                      {QUESTION_TYPE_LABELS[t]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleGenerateAi()}
+              disabled={aiGenerating}
+              className="rounded-xl bg-[#4FB3A2] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3B9687] disabled:opacity-50 cursor-pointer"
+            >
+              {aiGenerating ? 'Menyusun soal dengan Gemini...' : 'Hasilkan Draft Soal'}
+            </button>
+
+            {aiDrafts.length > 0 && (
+              <div className="space-y-3 border-t border-[#E5EBF0] pt-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-[#1D2939]">
+                    Pratinjau {aiDrafts.length} Butir Soal AI
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveAiDrafts()}
+                    disabled={aiSavingAll}
+                    className="rounded-xl bg-[#FA6D56] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E5553E] disabled:opacity-50 cursor-pointer"
+                  >
+                    {aiSavingAll ? 'Menyimpan...' : 'Simpan Semua ke Bank Soal'}
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-64 overflow-y-auto cbt-scroll">
+                  {aiDrafts.map((d, i) => (
+                    <div key={i} className="rounded-2xl bg-[#F8FAFC] p-3.5 text-xs space-y-1">
+                      <p className="font-semibold text-[#2E7D71]">
+                        {i + 1}. {QUESTION_TYPE_LABELS[d.question_type]} · {d.points} poin
+                      </p>
+                      <p className="text-[#1D2939]">{d.stem}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
