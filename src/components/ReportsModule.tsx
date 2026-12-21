@@ -3,12 +3,30 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recha
 import { Download } from 'lucide-react';
 import type { ExamAttemptItem, ExamItem } from '../types/cbt';
 import { supabase } from '../lib/supabase';
-import { downloadCsv, formatDateTimeId } from '../lib/utils';
+import { downloadXlsx, formatDateTimeId } from '../lib/utils';
+
+type ReportAnswerRow = {
+  attempt_id: string;
+  score_awarded: number | null;
+  max_points: number;
+  question?: { question_type: string } | null;
+};
+
+type AttemptScoreBreakdown = {
+  objective: number;
+  objectiveMax: number;
+  shortAnswer: number;
+  shortAnswerMax: number;
+  essay: number;
+  essayMax: number;
+};
 
 export function ReportsModule() {
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>('all');
   const [attempts, setAttempts] = useState<ExamAttemptItem[]>([]);
+  const [classNames, setClassNames] = useState<Record<string, string>>({});
+  const [scoreBreakdowns, setScoreBreakdowns] = useState<Record<string, AttemptScoreBreakdown>>({});
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -22,15 +40,69 @@ export function ReportsModule() {
         supabase
           .from('exam_attempts')
           .select(
-            '*, student:profiles(full_name, nisn_nip, email), exam:exams(title, kkm)',
+            '*, student:profiles(full_name, nisn_nip, email, class_id), exam:exams(title, kkm)',
           )
           .in('status', ['dikumpulkan', 'dinilai'])
           .order('submitted_at', { ascending: false }),
       ]);
       if (eRes.error) throw eRes.error;
       if (aRes.error) throw aRes.error;
+
+      const loadedAttempts = (aRes.data || []) as ExamAttemptItem[];
+      const attemptIds = loadedAttempts.map((attempt) => attempt.id);
+      const classIds = Array.from(new Set(
+        loadedAttempts.map((attempt) => attempt.student?.class_id).filter((id): id is string => Boolean(id)),
+      ));
+
+      const nextClassNames: Record<string, string> = {};
+      if (classIds.length > 0) {
+        const { data: classRows, error: classError } = await supabase
+          .from('classes')
+          .select('id, name')
+          .in('id', classIds);
+        if (classError) throw classError;
+        for (const row of classRows || []) nextClassNames[row.id] = row.name;
+      }
+
+      const nextBreakdowns: Record<string, AttemptScoreBreakdown> = {};
+      for (const attempt of loadedAttempts) {
+        nextBreakdowns[attempt.id] = {
+          objective: 0, objectiveMax: 0,
+          shortAnswer: 0, shortAnswerMax: 0,
+          essay: 0, essayMax: 0,
+        };
+      }
+
+      if (attemptIds.length > 0) {
+        const { data: answerRows, error: answerError } = await supabase
+          .from('exam_answers')
+          .select('attempt_id, score_awarded, max_points, question:questions(question_type)')
+          .in('attempt_id', attemptIds);
+        if (answerError) throw answerError;
+
+        for (const answer of (answerRows || []) as ReportAnswerRow[]) {
+          const bucket = nextBreakdowns[answer.attempt_id];
+          if (!bucket) continue;
+          const score = Number(answer.score_awarded ?? 0);
+          const maxPoints = Number(answer.max_points ?? 0);
+          const questionType = answer.question?.question_type;
+          if (questionType === 'isian_singkat') {
+            bucket.shortAnswer += score;
+            bucket.shortAnswerMax += maxPoints;
+          } else if (questionType === 'uraian') {
+            bucket.essay += score;
+            bucket.essayMax += maxPoints;
+          } else {
+            bucket.objective += score;
+            bucket.objectiveMax += maxPoints;
+          }
+        }
+      }
+
       setExams((eRes.data || []) as ExamItem[]);
-      setAttempts((aRes.data || []) as ExamAttemptItem[]);
+      setAttempts(loadedAttempts);
+      setClassNames(nextClassNames);
+      setScoreBreakdowns(nextBreakdowns);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat laporan hasil ujian.');
     } finally {
@@ -51,7 +123,7 @@ export function ReportsModule() {
   );
 
   const summary = useMemo(() => {
-    const graded = filtered.filter((a) => a.final_score !== null);
+    const graded = filtered.filter((a) => a.status === 'dinilai' && a.final_score !== null);
     const avg =
       graded.length > 0
         ? graded.reduce((acc, a) => acc + Number(a.final_score || 0), 0) / graded.length
@@ -82,20 +154,65 @@ export function ReportsModule() {
     };
   }, [filtered]);
 
-  const handleExportCsv = () => {
-    downloadCsv(
-      `laporan-cbt-${selectedExamId === 'all' ? 'semua' : selectedExamId}.csv`,
-      ['Nama Siswa', 'NISN', 'Ujian', 'Status', 'Nilai Akhir', 'Ketuntasan', 'Waktu Kumpul', 'Auto Submit'],
-      filtered.map((a) => [
-        a.student?.full_name || '',
-        a.student?.nisn_nip || '',
-        a.exam?.title || '',
-        a.status,
-        a.final_score ?? '',
-        a.is_passed === true ? 'Tuntas' : a.is_passed === false ? 'Remedial' : 'Menunggu Koreksi',
-        formatDateTimeId(a.submitted_at),
-        a.auto_submitted ? 'Ya' : 'Tidak',
-      ]),
+  const handleExportExcel = () => {
+    const headers = [
+      'Nama Siswa',
+      'NISN',
+      'Kelas',
+      'Paket Ujian',
+      'Status Koreksi',
+      'Skor Objektif',
+      'Maks. Objektif',
+      'Skor Isian Singkat',
+      'Maks. Isian Singkat',
+      'Skor Uraian',
+      'Maks. Uraian',
+      'Total Poin',
+      'Maks. Total Poin',
+      'Nilai Akhir (0-100)',
+      'KKM',
+      'Ketuntasan',
+      'Waktu Mulai',
+      'Waktu Kumpul',
+      'Auto Submit',
+    ];
+
+    const rows = filtered.map((attempt) => {
+      const breakdown = scoreBreakdowns[attempt.id] || {
+        objective: 0, objectiveMax: 0,
+        shortAnswer: 0, shortAnswerMax: 0,
+        essay: 0, essayMax: 0,
+      };
+      const fullyGraded = attempt.status === 'dinilai';
+      const totalPoints = Number(attempt.auto_score || 0) + Number(attempt.manual_score || 0);
+
+      return [
+        attempt.student?.full_name || '',
+        attempt.student?.nisn_nip || '',
+        (attempt.student?.class_id && classNames[attempt.student.class_id]) || '',
+        attempt.exam?.title || '',
+        fullyGraded ? 'Dinilai' : 'Menunggu Koreksi',
+        breakdown.objective,
+        breakdown.objectiveMax,
+        breakdown.shortAnswer,
+        breakdown.shortAnswerMax,
+        breakdown.essay,
+        breakdown.essayMax,
+        totalPoints,
+        attempt.max_possible_score,
+        fullyGraded ? attempt.final_score : '',
+        attempt.exam?.kkm ?? '',
+        !fullyGraded ? 'Menunggu Koreksi' : attempt.is_passed ? 'Tuntas' : 'Remedial',
+        formatDateTimeId(attempt.started_at),
+        formatDateTimeId(attempt.submitted_at),
+        attempt.auto_submitted ? 'Ya' : 'Tidak',
+      ];
+    });
+
+    downloadXlsx(
+      `rekap-nilai-cbt-${selectedExamId === 'all' ? 'semua-ujian' : 'ujian-terpilih'}.xlsx`,
+      headers,
+      rows,
     );
   };
 
@@ -105,7 +222,7 @@ export function ReportsModule() {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#1D2939]">Laporan Hasil Ujian</h1>
           <p className="mt-1 text-sm text-[#5B6778]">
-            Rekap skor langsung dari Supabase dengan ekspor CSV yang aman dari injeksi formula.
+            Rekap nilai dari Supabase, termasuk rincian objektif, isian singkat, uraian, dan unduhan Excel.
           </p>
         </div>
 
@@ -126,11 +243,11 @@ export function ReportsModule() {
           <button
             type="button"
             disabled={filtered.length === 0}
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#4FB3A2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3B9687] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Ekspor CSV</span>
+            <span>Unduh Excel</span>
           </button>
         </div>
       </div>
