@@ -11,8 +11,8 @@ interface AuthViewProps {
 }
 
 export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
-  const { supabaseReady, signIn, signUpStudent } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { supabaseReady, signIn, signUpStudent, requestPasswordReset } = useAuth();
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -30,11 +30,15 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
       if (mode === 'login') {
         await signIn(email, password);
         onSuccess();
-      } else {
+      } else if (mode === 'register') {
         const msg = await signUpStudent(email, password, fullName);
         setInfoMsg(msg);
         setMode('login');
         setPassword('');
+      } else {
+        await requestPasswordReset(email);
+        setInfoMsg('Jika email tersebut terdaftar, tautan untuk membuat kata sandi baru akan dikirim ke kotak masuk Anda.');
+        setMode('login');
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
@@ -110,12 +114,14 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
           </div>
 
           <h2 className="mt-5 text-xl font-bold text-[#1D2939]">
-            {mode === 'login' ? 'Masuk ke Akun Sekolah' : 'Registrasi Akun Siswa'}
+            {mode === 'login' ? 'Masuk ke Akun Sekolah' : mode === 'register' ? 'Registrasi Akun Siswa' : 'Lupa Kata Sandi'}
           </h2>
           <p className="mt-1 text-sm text-[#5B6778]">
             {mode === 'login'
               ? 'Gunakan email dan kata sandi yang terdaftar di Supabase Auth.'
-              : 'Buat akun siswa baru untuk mengikuti ujian aktif.'}
+              : mode === 'register'
+                ? 'Buat akun siswa baru untuk mengikuti ujian aktif.'
+                : 'Masukkan email akun Admin. Kami akan mengirim tautan untuk membuat kata sandi baru.'}
           </p>
 
           {!supabaseReady && (
@@ -193,7 +199,8 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
               </div>
             </div>
 
-            <div>
+            {mode !== 'forgot' && (
+              <div>
               <label className="block text-xs font-semibold text-[#1D2939] mb-1.5" htmlFor="auth-password">
                 Kata Sandi
               </label>
@@ -211,6 +218,7 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
                 />
               </div>
             </div>
+            )}
 
             <button
               type="submit"
@@ -221,9 +229,37 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
                 ? 'Memproses...'
                 : mode === 'login'
                   ? 'Masuk ke Dashboard'
-                  : 'Buat Akun Siswa'}
+                  : mode === 'register'
+                    ? 'Buat Akun Siswa'
+                    : 'Kirim Tautan Reset'}
             </button>
           </form>
+          {mode === 'login' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('forgot');
+                setErrorMsg(null);
+                setInfoMsg(null);
+              }}
+              className="mt-3 text-xs font-semibold text-[#4A9187] hover:underline self-end cursor-pointer"
+            >
+              Lupa kata sandi?
+            </button>
+          )}
+          {mode === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setErrorMsg(null);
+                setInfoMsg(null);
+              }}
+              className="mt-3 text-xs font-semibold text-[#4A9187] hover:underline self-center cursor-pointer"
+            >
+              Kembali ke Masuk
+            </button>
+          )}
         </div>
       </div>
     </div>
