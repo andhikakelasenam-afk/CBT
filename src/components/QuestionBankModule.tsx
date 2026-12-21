@@ -467,6 +467,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           return {
             ...draft,
             question_type: nextType,
+            needs_review: true,
             options_json: existingOptions,
             answer_key_json: { correct: 'A' },
             points: draft.points || 10,
@@ -476,6 +477,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           return {
             ...draft,
             question_type: nextType,
+            needs_review: true,
             options_json: existingOptions,
             answer_key_json: { correct: ['A'] },
             points: draft.points || 10,
@@ -485,6 +487,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           return {
             ...draft,
             question_type: nextType,
+            needs_review: true,
             options_json: [
               { id: 'B', text: 'Benar' },
               { id: 'S', text: 'Salah' },
@@ -511,6 +514,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           return {
             ...draft,
             question_type: nextType,
+            needs_review: true,
             options_json: matching,
             answer_key_json: { pairs: {} },
             points: draft.points || 10,
@@ -520,6 +524,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           return {
             ...draft,
             question_type: nextType,
+            needs_review: true,
             options_json: null,
             answer_key_json: { accepted: [], case_sensitive: false },
             points: draft.points || 10,
@@ -528,6 +533,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         return {
           ...draft,
           question_type: 'uraian',
+          needs_review: true,
           options_json: null,
           answer_key_json: { keywords: [] },
           rubric: draft.rubric || '',
@@ -680,6 +686,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
               setImportDrafts([]);
               setImportFile(null);
               setImportUrl('');
+              setImportErrorMsg(null);
+              setImportNoticeMsg(null);
             }}
             className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2823D6] cursor-pointer whitespace-nowrap"
           >
@@ -818,6 +826,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   setImportDrafts([]);
                   setImportFile(null);
                   setImportUrl('');
+                  setImportErrorMsg(null);
+                  setImportNoticeMsg(null);
                 }}
                 className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7]"
                 aria-label="Tutup impor soal"
@@ -1185,6 +1195,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                       setImportDrafts([]);
                       setImportFile(null);
                       setImportUrl('');
+                      setImportErrorMsg(null);
+                      setImportNoticeMsg(null);
                     }}
                     className="rounded-xl border border-[#E5EBF0] px-4 py-2.5 text-xs font-semibold text-[#475467] hover:bg-[#F8FAFC]"
                   >
