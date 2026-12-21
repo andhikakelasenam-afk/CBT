@@ -453,6 +453,38 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     );
   };
 
+  const handleImportDraftImage = async (index: number, file: File) => {
+    if (!supabase) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setErrorMsg('Gambar soal harus PNG, JPG, atau WebP.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setErrorMsg('Ukuran gambar maksimal 4 MB.');
+      return;
+    }
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `question-images/${profile.id}/imports/${Date.now()}_${safeName}`;
+      const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+      });
+      if (error) throw error;
+      const { data: signed, error: signedError } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .createSignedUrl(path, 60 * 60 * 24 * 365);
+      if (signedError || !signed?.signedUrl) throw signedError || new Error('Gagal membuat tautan gambar.');
+      updateImportedDraft(index, {
+        image_url: signed.signedUrl,
+        image_alt: file.name,
+        has_illustration: true,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan gambar pada soal.');
+    }
+  };
+
   const handleSaveImportedQuestions = async () => {
     if (!supabase) return;
     const selectedDrafts = importDrafts.filter((draft) => draft.included && draft.stem.trim());
@@ -547,6 +579,19 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={() => {
+              setImportOpen(true);
+              setImportDrafts([]);
+              setImportFile(null);
+              setImportUrl('');
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2823D6] cursor-pointer whitespace-nowrap"
+          >
+            <FileUp className="h-4 w-4" />
+            <span>Impor Soal</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setAiOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl bg-[#4FB3A2] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#3B9687] cursor-pointer whitespace-nowrap"
           >
@@ -632,7 +677,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{q.points} poin</span>
                     <span aria-hidden="true">·</span>
-                    <span>{q.source === 'ai_gemini' ? 'AI Gemini' : 'Manual'}</span>
+                    <span>{q.source === 'ai_gemini' ? 'AI Gemini' : q.source === 'imported' ? 'Impor PDF' : 'Manual'}</span>
                   </div>
                   <p className="text-sm text-[#1D2939] leading-relaxed">{q.stem}</p>
                   {q.image_url && isSafeMediaUrl(q.image_url) && (
