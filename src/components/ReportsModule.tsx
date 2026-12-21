@@ -74,13 +74,23 @@ export function ReportsModule() {
       }
 
       if (attemptIds.length > 0) {
-        const { data: answerRows, error: answerError } = await supabase
-          .from('exam_answers')
-          .select('attempt_id, score_awarded, max_points, question:questions(question_type)')
-          .in('attempt_id', attemptIds);
-        if (answerError) throw answerError;
+        const answerRows: ReportAnswerRow[] = [];
+        const pageSize = 1000;
+        for (let offset = 0; ; offset += pageSize) {
+          const { data, error } = await supabase
+            .from('exam_answers')
+            .select('attempt_id, score_awarded, max_points, question:questions(question_type)')
+            .in('attempt_id', attemptIds)
+            .order('attempt_id')
+            .order('id')
+            .range(offset, offset + pageSize - 1);
+          if (error) throw error;
+          const page = (data || []) as ReportAnswerRow[];
+          answerRows.push(...page);
+          if (page.length < pageSize) break;
+        }
 
-        for (const answer of (answerRows || []) as ReportAnswerRow[]) {
+        for (const answer of answerRows) {
           const bucket = nextBreakdowns[answer.attempt_id];
           if (!bucket) continue;
           const score = Number(answer.score_awarded ?? 0);
