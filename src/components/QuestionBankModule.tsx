@@ -3,7 +3,11 @@ import {
   AlertCircle,
   CheckCircle2,
   CloudUpload,
+  ChevronLeft,
+  ChevronRight,
   FileUp,
+  Folder,
+  FolderOpen,
   ImagePlus,
   Link2,
   Plus,
@@ -281,6 +285,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
 
       if (kErr) throw kErr;
 
+      setFilterSubject(subjectId);
       setEditorOpen(false);
       resetForm();
       setSuccessMsg('Soal dan kunci jawaban terpisah berhasil disimpan ke Supabase.');
@@ -352,6 +357,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         if (kErr) throw kErr;
       }
 
+      setFilterSubject(aiSubjectId);
       setSuccessMsg(`${aiDrafts.length} butir soal AI Gemini berhasil disimpan ke bank soal Supabase.`);
       setAiDrafts([]);
       setAiOpen(false);
@@ -669,6 +675,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         if (keyError) throw keyError;
       }
 
+      setFilterSubject(importSubjectId);
       setSuccessMsg(`${selectedDrafts.length} soal berhasil disimpan ke Bank Soal.`);
       setImportDrafts([]);
       setImportUrl('');
@@ -694,15 +701,46 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     await loadData();
   };
 
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const matchesSearch = (question: QuestionItem) =>
+    !normalizedSearch ||
+    question.stem.toLowerCase().includes(normalizedSearch) ||
+    (question.topic || '').toLowerCase().includes(normalizedSearch);
+
   const filtered = questions.filter((q) => {
     if (filterType !== 'all' && q.question_type !== filterType) return false;
     if (filterSubject !== 'all' && q.subject_id !== filterSubject) return false;
-    const s = searchQuery.trim().toLowerCase();
-    if (s && !q.stem.toLowerCase().includes(s) && !(q.topic || '').toLowerCase().includes(s)) {
-      return false;
-    }
+    if (!matchesSearch(q)) return false;
     return true;
   });
+
+  const selectedSubject = subjects.find((subject) => subject.id === filterSubject) || null;
+  const subjectQuestionCounts = subjects.map((subject) => ({
+    ...subject,
+    questionCount: questions.filter((question) =>
+      question.subject_id === subject.id && matchesSearch(question),
+    ).length,
+  }));
+
+  const openManualEditor = () => {
+    if (filterSubject !== 'all') setSubjectId(filterSubject);
+    setEditorOpen(true);
+  };
+
+  const openAiGenerator = () => {
+    if (filterSubject !== 'all') setAiSubjectId(filterSubject);
+    setAiOpen(true);
+  };
+
+  const openImportDialog = () => {
+    if (filterSubject !== 'all') setImportSubjectId(filterSubject);
+    setImportOpen(true);
+    setImportDrafts([]);
+    setImportFile(null);
+    setImportUrl('');
+    setImportErrorMsg(null);
+    setImportNoticeMsg(null);
+  };
 
   return (
     <div className="space-y-6">
@@ -717,14 +755,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => {
-              setImportOpen(true);
-              setImportDrafts([]);
-              setImportFile(null);
-              setImportUrl('');
-              setImportErrorMsg(null);
-              setImportNoticeMsg(null);
-            }}
+            onClick={openImportDialog}
             className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2823D6] cursor-pointer whitespace-nowrap"
           >
             <FileUp className="h-4 w-4" />
@@ -732,7 +763,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           </button>
           <button
             type="button"
-            onClick={() => setAiOpen(true)}
+            onClick={openAiGenerator}
             className="inline-flex items-center gap-2 rounded-xl bg-[#4FB3A2] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#3B9687] cursor-pointer whitespace-nowrap"
           >
             <Sparkles className="h-4 w-4" />
@@ -740,7 +771,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           </button>
           <button
             type="button"
-            onClick={() => setEditorOpen(true)}
+            onClick={openManualEditor}
             className="inline-flex items-center gap-2 rounded-xl bg-[#FA6D56] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#E5553E] cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
@@ -762,87 +793,167 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         </div>
       )}
 
-      {/* Filter toolbar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <select
-          value={filterSubject}
-          onChange={(e) => setFilterSubject(e.target.value)}
-          className="rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-2 text-xs font-medium text-[#1D2939]"
-        >
-          <option value="all">Semua Mata Pelajaran</option>
-          {subjects.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={filterType}
-          onChange={(e) => setFilterType(e.target.value as QuestionType | 'all')}
-          className="rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-2 text-xs font-medium text-[#1D2939]"
-        >
-          <option value="all">Semua Jenis Soal</option>
-          {ALL_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {QUESTION_TYPE_LABELS[t]}
-            </option>
-          ))}
-        </select>
-
-        <span className="text-xs text-[#5B6778] tabular-nums ml-auto">
-          Menampilkan {filtered.length} butir soal
-        </span>
-      </div>
-
-      {/* Questions list */}
-      <div className="rounded-3xl bg-white border border-[#E5EBF0] overflow-hidden">
-        {loading ? (
-          <p className="p-6 text-xs text-[#5B6778]">Memuat bank soal dari Supabase...</p>
-        ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-sm text-[#5B6778]">
-            Belum ada soal yang sesuai filter. Tambahkan secara manual atau gunakan AI Gemini.
+      {/* Subject folders */}
+      {filterSubject === 'all' ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[#1D2939]">Folder Mata Pelajaran</h2>
+              <p className="mt-1 text-xs text-[#667085]">
+                Pilih folder untuk melihat dan mengelola soal dalam satu mata pelajaran.
+              </p>
+            </div>
+            <span className="text-xs tabular-nums text-[#667085]">
+              {subjectQuestionCounts.reduce((total, subject) => total + subject.questionCount, 0)} soal ditemukan
+            </span>
           </div>
-        ) : (
-          <div className="divide-y divide-[#EEF2F6]">
-            {filtered.map((q) => (
-              <div key={q.id} className="p-5 flex items-start justify-between gap-4 hover:bg-[#F8FAFC]/60">
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#5B6778]">
-                    <span className="font-semibold text-[#2E7D71]">{QUESTION_TYPE_LABELS[q.question_type]}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{q.subject?.name || 'Umum'}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{DIFFICULTY_LABELS[q.difficulty]}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{q.points} poin</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{q.source === 'ai_gemini' ? 'AI Gemini' : q.source === 'imported' ? 'Impor PDF' : 'Manual'}</span>
-                  </div>
-                  <p className="text-sm text-[#1D2939] leading-relaxed">{q.stem}</p>
-                  {q.image_url && isSafeMediaUrl(q.image_url) && (
-                    <img
-                      src={q.image_url}
-                      alt={q.image_alt || 'Gambar pendukung soal'}
-                      referrerPolicy="no-referrer"
-                      className="mt-2 h-28 w-auto rounded-xl border border-[#E5EBF0] object-contain bg-[#F8FAFC]"
-                    />
-                  )}
-                </div>
 
+          {loading ? (
+            <div className="rounded-3xl border border-[#E5EBF0] bg-white p-6 text-xs text-[#667085]">
+              Memuat folder mata pelajaran...
+            </div>
+          ) : subjects.length === 0 ? (
+            <div className="rounded-3xl border border-[#E5EBF0] bg-white p-10 text-center text-sm text-[#667085]">
+              Belum ada mata pelajaran yang dapat dijadikan folder.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {subjectQuestionCounts.map((subject) => (
                 <button
+                  key={subject.id}
                   type="button"
-                  onClick={() => void handleDelete(q.id)}
-                  className="rounded-lg p-2 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36] shrink-0 cursor-pointer"
-                  aria-label="Hapus soal"
+                  onClick={() => {
+                    setFilterSubject(subject.id);
+                    setFilterType('all');
+                  }}
+                  className="group flex min-h-28 items-center gap-4 rounded-2xl border border-[#E5EBF0] bg-white p-4 text-left transition hover:border-[#B8C4D4] hover:bg-[#F8FAFC] hover:shadow-sm"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <span
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+                    style={{
+                      backgroundColor: subject.accent_color ? `${subject.accent_color}18` : '#EEF2FF',
+                      color: subject.accent_color || '#4F46E5',
+                    }}
+                  >
+                    <Folder className="h-6 w-6" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-[#1D2939]">{subject.name}</span>
+                    <span className="mt-1 block text-[11px] text-[#667085]">
+                      {subject.questionCount} butir soal
+                    </span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#98A2B3] transition group-hover:translate-x-0.5 group-hover:text-[#344054]" />
                 </button>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5EBF0] bg-white p-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: selectedSubject?.accent_color ? `${selectedSubject.accent_color}18` : '#EEF2FF',
+                  color: selectedSubject?.accent_color || '#4F46E5',
+                }}
+              >
+                <FolderOpen className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[#1D2939]">{selectedSubject?.name || 'Mata Pelajaran'}</p>
+                <p className="mt-0.5 text-[11px] text-[#667085]">
+                  {filtered.length} butir soal
+                </p>
               </div>
-            ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFilterSubject('all');
+                setFilterType('all');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs font-semibold text-[#475467] hover:bg-[#F8FAFC]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Semua Folder
+            </button>
           </div>
-        )}
-      </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-xs font-semibold text-[#475467]" htmlFor="question-type-filter">
+              Saring jenis soal
+            </label>
+            <select
+              id="question-type-filter"
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as QuestionType | 'all')}
+              className="rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-2 text-xs font-medium text-[#1D2939]"
+            >
+              <option value="all">Semua Jenis Soal</option>
+              {ALL_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {QUESTION_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+            <span className="ml-auto text-xs tabular-nums text-[#5B6778]">
+              Menampilkan {filtered.length} butir soal
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-3xl border border-[#E5EBF0] bg-white">
+            {loading ? (
+              <p className="p-6 text-xs text-[#5B6778]">Memuat soal dalam folder...</p>
+            ) : filtered.length === 0 ? (
+              <div className="p-10 text-center text-sm text-[#5B6778]">
+                {normalizedSearch
+                  ? 'Tidak ada soal yang cocok dengan pencarian di folder ini.'
+                  : 'Folder ini masih kosong. Tambahkan soal manual, impor PDF, atau gunakan AI Gemini.'}
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EEF2F6]">
+                {filtered.map((q) => (
+                  <div key={q.id} className="flex items-start justify-between gap-4 p-5 hover:bg-[#F8FAFC]/60">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#5B6778]">
+                        <span className="font-semibold text-[#2E7D71]">{QUESTION_TYPE_LABELS[q.question_type]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{DIFFICULTY_LABELS[q.difficulty]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">{q.points} poin</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{q.source === 'ai_gemini' ? 'AI Gemini' : q.source === 'imported' ? 'Impor PDF' : 'Manual'}</span>
+                      </div>
+                      {q.topic && <p className="text-[11px] font-semibold text-[#667085]">{q.topic}</p>}
+                      <p className="text-sm leading-relaxed text-[#1D2939]">{q.stem}</p>
+                      {q.image_url && isSafeMediaUrl(q.image_url) && (
+                        <img
+                          src={q.image_url}
+                          alt={q.image_alt || 'Gambar pendukung soal'}
+                          referrerPolicy="no-referrer"
+                          className="mt-2 h-28 w-auto rounded-xl border border-[#E5EBF0] bg-[#F8FAFC] object-contain"
+                        />
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(q.id)}
+                      className="shrink-0 rounded-lg p-2 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36]"
+                      aria-label="Hapus soal"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Import Question Paper Modal */}
       {importOpen && (
