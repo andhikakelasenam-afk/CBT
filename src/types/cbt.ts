@@ -15,12 +15,14 @@ export type AttemptStatus = 'berlangsung' | 'dikumpulkan' | 'dinilai';
 export interface Profile {
   id: string;
   email: string | null;
+  username: string | null;
   full_name: string;
   role: UserRole;
   nisn_nip: string | null;
   class_id: string | null;
   avatar_url: string | null;
   is_active: boolean;
+  must_change_password: boolean;
   created_at: string;
 }
 
