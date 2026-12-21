@@ -175,16 +175,24 @@ export async function saveManualGradeViaServer(input: {
 }
 
 export async function adminCreateUser(input: {
-  email: string;
-  password: string;
   fullName: string;
   role: 'admin' | 'guru' | 'siswa';
+  email?: string;
+  username?: string;
+  password?: string;
   nisnNip?: string | null;
   classId?: string | null;
 }) {
   return apiFetch('/api/admin-users', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function adminResetStudentPassword(userId: string): Promise<{ message: string }> {
+  return apiFetch('/api/admin-users', {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'reset_student_password', userId }),
   });
 }
 

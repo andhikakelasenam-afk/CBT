@@ -51,6 +51,9 @@ function CbtWorkspace() {
   }
 
   if (passwordRecovery) return <PasswordRecoveryView />;
+  if (profile?.role === 'siswa' && profile.must_change_password) {
+    return <PasswordRecoveryView requiredChange />;
+  }
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'guru';
   const isAdmin = profile?.role === 'admin';

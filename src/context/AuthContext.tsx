@@ -13,16 +13,27 @@ interface AuthContextValue {
   healthError: string | null;
   refreshHealth: () => Promise<void>;
   refreshProfile: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (identifier: string, password: string) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
   passwordRecovery: boolean;
   finishPasswordRecovery: () => void;
-  signUpStudent: (email: string, password: string, fullName: string) => Promise<string>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const STUDENT_AUTH_DOMAIN = 'siswa.cbt.invalid';
+
+function resolveLoginEmail(identifier: string): string {
+  const value = identifier.trim();
+  if (value.includes('@')) return value;
+
+  const username = value.toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
+    throw new Error('Masukkan email Admin/Guru atau kode siswa yang valid.');
+  }
+  return `${username}@${STUDENT_AUTH_DOMAIN}`;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -46,7 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, email, full_name, role, nisn_nip, class_id, avatar_url, is_active, created_at')
+      .select('id, email, username, full_name, role, nisn_nip, class_id, avatar_url, is_active, must_change_password, created_at')
       .eq('id', userId)
       .single();
 
@@ -106,40 +117,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadProfile]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (identifier: string, password: string) => {
     if (!supabase) {
       throw new Error('Supabase belum dikonfigurasi. Lengkapi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.');
     }
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const email = resolveLoginEmail(identifier);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       throw new Error(
         error.message === 'Invalid login credentials'
-          ? 'Email atau kata sandi tidak sesuai.'
+          ? 'Email/kode siswa atau kata sandi tidak sesuai.'
           : error.message,
       );
     }
   }, []);
 
-  const signUpStudent = useCallback(async (email: string, password: string, fullName: string) => {
-    if (!supabase) {
-      throw new Error('Supabase belum dikonfigurasi.');
-    }
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        data: { full_name: fullName.trim() },
-      },
-    });
-    if (error) throw new Error(error.message);
-    if (!data.session) {
-      return 'Pendaftaran berhasil. Silakan cek email untuk verifikasi akun sebelum masuk.';
-    }
-    return 'Akun siswa berhasil dibuat dan langsung aktif.';
-  }, []);
-
   const requestPasswordReset = useCallback(async (email: string) => {
     if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+    if (!email.trim().includes('@')) {
+      throw new Error('Siswa yang lupa kata sandi harus menghubungi Admin sekolah untuk meminta reset.');
+    }
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: window.location.origin,
     });
@@ -148,9 +145,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updatePassword = useCallback(async (password: string) => {
     if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-    const { error } = await supabase.auth.updateUser({ password });
+    const { data, error } = await supabase.auth.updateUser({ password });
     if (error) throw new Error(error.message);
-  }, []);
+    if (data.user) {
+      // A database trigger clears must_change_password only when Auth actually
+      // changes encrypted_password, so clients cannot bypass the requirement.
+      await loadProfile(data.user.id);
+    }
+  }, [loadProfile]);
 
   const finishPasswordRecovery = useCallback(() => {
     setPasswordRecovery(false);
@@ -179,7 +181,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updatePassword,
         passwordRecovery,
         finishPasswordRecovery,
-        signUpStudent,
         signOut,
       }}
     >

@@ -2,7 +2,11 @@ import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export function PasswordRecoveryView() {
+interface PasswordRecoveryViewProps {
+  requiredChange?: boolean;
+}
+
+export function PasswordRecoveryView({ requiredChange = false }: PasswordRecoveryViewProps) {
   const { updatePassword, finishPasswordRecovery } = useAuth();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -33,9 +37,13 @@ export function PasswordRecoveryView() {
         <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF6F4] text-[#247A6D]">
           <Lock className="h-6 w-6" />
         </div>
-        <h1 className="text-xl font-bold text-[#1D2939]">Buat Kata Sandi Baru</h1>
+        <h1 className="text-xl font-bold text-[#1D2939]">
+          {requiredChange ? 'Ganti Kata Sandi Awal' : 'Buat Kata Sandi Baru'}
+        </h1>
         <p className="mt-2 text-sm leading-relaxed text-[#5B6778]">
-          Buat kata sandi baru untuk akun Admin CBT. Gunakan minimal 8 karakter dan simpan di tempat aman.
+          {requiredChange
+            ? 'Demi keamanan akun, kata sandi awal yang menggunakan NISN harus diganti sebelum siswa dapat membuka halaman ujian. Gunakan minimal 8 karakter.'
+            : 'Buat kata sandi baru untuk akun Anda. Gunakan minimal 8 karakter dan simpan di tempat aman.'}
         </p>
 
         {errorMsg && (
@@ -86,7 +94,7 @@ export function PasswordRecoveryView() {
         </form>
         <div className="mt-5 flex items-center gap-2 text-xs text-[#247A6D]">
           <CheckCircle2 className="h-4 w-4" />
-          <span>Setelah tersimpan, Anda akan masuk ke dashboard.</span>
+          <span>Setelah tersimpan, Anda dapat melanjutkan ke dashboard CBT.</span>
         </div>
       </div>
     </div>

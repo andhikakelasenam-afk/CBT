@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, AlertCircle, CheckCircle2, Lock, Mail, User } from 'lucide-react';
+import { ArrowLeft, AlertCircle, CheckCircle2, Lock, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const HERO_IMG = '/src/assets/images/hero_cbt_students_1797811400713.jpg';
@@ -11,10 +11,9 @@ interface AuthViewProps {
 }
 
 export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
-  const { supabaseReady, signIn, signUpStudent, requestPasswordReset } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const { supabaseReady, signIn, requestPasswordReset } = useAuth();
+  const [mode, setMode] = useState<'login' | 'forgot'>('login');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -28,17 +27,13 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
 
     try {
       if (mode === 'login') {
-        await signIn(email, password);
+        await signIn(identifier, password);
         onSuccess();
-      } else if (mode === 'register') {
-        const msg = await signUpStudent(email, password, fullName);
-        setInfoMsg(msg);
-        setMode('login');
-        setPassword('');
       } else {
-        await requestPasswordReset(email);
+        await requestPasswordReset(identifier);
         setInfoMsg('Jika email tersebut terdaftar, tautan untuk membuat kata sandi baru akan dikirim ke kotak masuk Anda.');
         setMode('login');
+        setPassword('');
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
@@ -50,7 +45,6 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
   return (
     <div className="min-h-screen bg-[#F2F5F7] flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 overflow-hidden rounded-3xl bg-white shadow-[0_20px_50px_rgba(29,41,57,0.08)]">
-        {/* Left illustration panel */}
         <div className="relative flex flex-col justify-between bg-[#4FB3A2] p-8 text-white">
           <div>
             <button
@@ -66,7 +60,7 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
               CBT Cerdas Kelas 6 SD
             </h1>
             <p className="mt-2.5 text-sm text-white/90 leading-relaxed">
-              Portal ujian berbasis komputer untuk Admin, Guru, dan Siswa dengan autentikasi Supabase Auth dan hak akses berbasis peran (RLS).
+              Portal ujian berbasis komputer untuk Admin, Guru, dan Siswa dengan autentikasi Supabase dan hak akses sesuai peran.
             </p>
           </div>
 
@@ -80,48 +74,18 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
           </div>
 
           <p className="mt-4 text-xs text-white/85">
-            Pendaftaran mandiri otomatis diberikan peran Siswa. Peran Guru dan Admin ditetapkan oleh administrator melalui Supabase.
+            Akun siswa dibuat oleh Admin. Siswa masuk menggunakan kode siswa dan NISN sebagai kata sandi awal. Admin dan Guru masuk menggunakan email.
           </p>
         </div>
 
-        {/* Right form panel */}
         <div className="p-8 sm:p-10 flex flex-col justify-center">
-          <div className="flex items-center gap-1 p-1 bg-[#F2F5F7] rounded-xl w-fit">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErrorMsg(null);
-              }}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                mode === 'login' ? 'bg-white text-[#1D2939] shadow-sm' : 'text-[#5B6778]'
-              }`}
-            >
-              Masuk
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErrorMsg(null);
-              }}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                mode === 'register' ? 'bg-white text-[#1D2939] shadow-sm' : 'text-[#5B6778]'
-              }`}
-            >
-              Daftar Siswa
-            </button>
-          </div>
-
-          <h2 className="mt-5 text-xl font-bold text-[#1D2939]">
-            {mode === 'login' ? 'Masuk ke Akun Sekolah' : mode === 'register' ? 'Registrasi Akun Siswa' : 'Lupa Kata Sandi'}
+          <h2 className="text-xl font-bold text-[#1D2939]">
+            {mode === 'login' ? 'Masuk ke Akun Sekolah' : 'Lupa Kata Sandi Admin/Guru'}
           </h2>
           <p className="mt-1 text-sm text-[#5B6778]">
             {mode === 'login'
-              ? 'Gunakan email dan kata sandi yang terdaftar di Supabase Auth.'
-              : mode === 'register'
-                ? 'Buat akun siswa baru untuk mengikuti ujian aktif.'
-                : 'Masukkan email akun Admin. Kami akan mengirim tautan untuk membuat kata sandi baru.'}
+              ? 'Admin/Guru: gunakan email. Siswa: gunakan kode siswa. Kata sandi awal siswa adalah NISN dan wajib diganti setelah masuk pertama kali.'
+              : 'Masukkan email akun Admin atau Guru. Siswa yang lupa kata sandi perlu menghubungi Admin sekolah.'}
           </p>
 
           {!supabaseReady && (
@@ -161,63 +125,45 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
           )}
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {mode === 'register' && (
+            <div>
+              <label className="block text-xs font-semibold text-[#1D2939] mb-1.5" htmlFor="auth-identifier">
+                {mode === 'login' ? 'Email Admin/Guru atau Kode Siswa' : 'Email Admin/Guru'}
+              </label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
+                <input
+                  id="auth-identifier"
+                  type={mode === 'forgot' ? 'email' : 'text'}
+                  autoComplete="username"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder={mode === 'login' ? 'Email atau kode siswa' : 'nama@sekolah.sch.id'}
+                  className="w-full rounded-xl border border-[#E5EBF0] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
+                />
+              </div>
+            </div>
+
+            {mode === 'login' && (
               <div>
-                <label className="block text-xs font-semibold text-[#1D2939] mb-1.5" htmlFor="full-name">
-                  Nama Lengkap
+                <label className="block text-xs font-semibold text-[#1D2939] mb-1.5" htmlFor="auth-password">
+                  Kata Sandi
                 </label>
                 <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
                   <input
-                    id="full-name"
-                    type="text"
+                    id="auth-password"
+                    type="password"
+                    autoComplete="current-password"
                     required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Contoh: Budi Santoso"
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
                     className="w-full rounded-xl border border-[#E5EBF0] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
                   />
                 </div>
               </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-semibold text-[#1D2939] mb-1.5" htmlFor="auth-email">
-                Email
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@sekolah.sch.id"
-                  className="w-full rounded-xl border border-[#E5EBF0] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
-                />
-              </div>
-            </div>
-
-            {mode !== 'forgot' && (
-              <div>
-              <label className="block text-xs font-semibold text-[#1D2939] mb-1.5" htmlFor="auth-password">
-                Kata Sandi
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
-                  className="w-full rounded-xl border border-[#E5EBF0] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
-                />
-              </div>
-            </div>
             )}
 
             <button
@@ -225,16 +171,11 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
               disabled={submitting || !supabaseReady}
               className="w-full rounded-xl bg-[#FA6D56] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#E5553E] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
-              {submitting
-                ? 'Memproses...'
-                : mode === 'login'
-                  ? 'Masuk ke Dashboard'
-                  : mode === 'register'
-                    ? 'Buat Akun Siswa'
-                    : 'Kirim Tautan Reset'}
+              {submitting ? 'Memproses...' : mode === 'login' ? 'Masuk ke Dashboard' : 'Kirim Tautan Reset'}
             </button>
           </form>
-          {mode === 'login' && (
+
+          {mode === 'login' && identifier.includes('@') && (
             <button
               type="button"
               onClick={() => {
@@ -246,6 +187,11 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
             >
               Lupa kata sandi?
             </button>
+          )}
+          {mode === 'login' && !identifier.includes('@') && identifier.trim() !== '' && (
+            <p className="mt-3 text-xs text-[#5B6778] text-right">
+              Siswa yang lupa kata sandi silakan menghubungi Admin sekolah.
+            </p>
           )}
           {mode === 'forgot' && (
             <button
