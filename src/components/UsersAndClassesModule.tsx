@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound, Plus } from 'lucide-react';
 import type { ClassItem, Profile, UserRole } from '../types/cbt';
-import { adminCreateUser, adminUpdateUser } from '../lib/api';
+import { adminCreateUser, adminResetStudentPassword, adminUpdateUser } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { ROLE_LABELS } from '../lib/utils';
 
@@ -11,6 +11,7 @@ export function UsersAndClassesModule() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null);
 
   // Create user form
   const [fullName, setFullName] = useState('');
@@ -89,6 +90,26 @@ export function UsersAndClassesModule() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat akun baru.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleResetStudentPassword = async (student: Profile) => {
+    const confirmed = window.confirm(
+      `Reset kata sandi ${student.full_name}? Kata sandi sementara akan dikembalikan ke NISN. Siswa wajib menggantinya setelah masuk berikutnya.`,
+    );
+    if (!confirmed) return;
+
+    setResettingUserId(student.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const result = await adminResetStudentPassword(student.id);
+      setSuccessMsg(`${student.full_name}: ${result.message} Berikan NISN sementara kepada siswa secara pribadi.`);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset kata sandi siswa.');
+    } finally {
+      setResettingUserId(null);
     }
   };
 
@@ -238,25 +259,26 @@ export function UsersAndClassesModule() {
         </form>
 
         <div className="lg:col-span-8 overflow-x-auto rounded-3xl bg-white border border-[#E5EBF0]">
-          <table className="w-full text-left border-collapse min-w-[600px]">
+          <table className="w-full text-left border-collapse min-w-[760px]">
             <thead>
               <tr className="border-b border-[#E5EBF0] bg-[#F8FAFC] text-xs font-semibold text-[#5B6778]">
                 <th className="py-3 px-4">Nama & Login</th>
                 <th className="py-3 px-4">NISN / NIP</th>
                 <th className="py-3 px-4">Peran</th>
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2F6] text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="p-6 text-center text-[#5B6778]">
+                  <td colSpan={5} className="p-6 text-center text-[#5B6778]">
                     Memuat pengguna...
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="p-8 text-center text-[#5B6778]">
+                  <td colSpan={5} className="p-8 text-center text-[#5B6778]">
                     Belum ada data pengguna.
                   </td>
                 </tr>
@@ -285,9 +307,30 @@ export function UsersAndClassesModule() {
                       </select>
                     </td>
                     <td className="py-3 px-4 font-semibold">
-                      <span className={u.is_active ? 'text-[#1E6B5E]' : 'text-[#B42318]'}>
-                        {u.is_active ? 'Aktif' : 'Nonaktif'}
-                      </span>
+                      <div>
+                        <p className={u.is_active ? 'font-semibold text-[#1E6B5E]' : 'font-semibold text-[#B42318]'}>
+                          {u.is_active ? 'Aktif' : 'Nonaktif'}
+                        </p>
+                        {u.role === 'siswa' && u.must_change_password && (
+                          <p className="mt-1 text-[10px] font-medium text-[#9A6D00]">Wajib ganti sandi</p>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      {u.role === 'siswa' ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleResetStudentPassword(u)}
+                          disabled={resettingUserId !== null}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EBF0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#344054] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50"
+                          aria-label={`Reset password siswa ${u.full_name}`}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          {resettingUserId === u.id ? 'Mereset...' : 'Reset Password'}
+                        </button>
+                      ) : (
+                        <span className="text-[#98A2B3]">—</span>
+                      )}
                     </td>
                   </tr>
                 ))
