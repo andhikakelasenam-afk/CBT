@@ -465,7 +465,7 @@ export function GradingModule({ profile }: GradingModuleProps) {
             <div className="rounded-xl border border-[#F2C7C2] bg-[#FFF8F6] p-4 space-y-2 text-xs text-[#7A271A]">
               <p className="font-semibold">Perhatian: tindakan ini mengubah percobaan ujian yang sudah dikumpulkan.</p>
               <p>
-                Jawaban, skor otomatis, skor manual, catatan koreksi, dan status pengumpulan pada percobaan aktif akan dikosongkan. Status ujian dikembalikan ke Berlangsung dengan durasi penuh agar siswa dapat mengerjakan ulang.
+                Jawaban, skor otomatis, skor manual, catatan koreksi, dan status pengumpulan pada percobaan aktif akan dikosongkan. Status ujian dikembalikan ke Berlangsung. Waktu pengerjaan mengikuti durasi paket dan batas akhir jadwal yang berlaku.
               </p>
               <p>
                 Data sebelum reset disimpan untuk Undo. Undo hanya dapat dilakukan sebelum siswa mulai mengisi jawaban baru atau aktivitas ujian berubah.
