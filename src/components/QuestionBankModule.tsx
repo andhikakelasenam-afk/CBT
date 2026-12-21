@@ -571,13 +571,13 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Tautan Materi PDF (opsional)</label>
+                  <label className="block text-xs font-semibold mb-1">Materi Online (opsional)</label>
                   <select
                     value={materialId}
                     onChange={(e) => setMaterialId(e.target.value)}
                     className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs"
                   >
-                    <option value="">Tanpa materi PDF</option>
+                    <option value="">Tanpa materi</option>
                     {materials.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.title}
@@ -824,7 +824,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Materi PDF Sumber (opsional)</label>
+                <label className="block text-xs font-semibold mb-1">Materi Online Sumber (opsional)</label>
                 <select
                   value={aiMaterialId}
                   onChange={(e) => setAiMaterialId(e.target.value)}
