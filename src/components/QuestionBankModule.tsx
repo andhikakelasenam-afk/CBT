@@ -112,6 +112,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
   const [importSubjectId, setImportSubjectId] = useState('');
   const [importBusy, setImportBusy] = useState(false);
   const [importSaving, setImportSaving] = useState(false);
+  const [importErrorMsg, setImportErrorMsg] = useState<string | null>(null);
+  const [importNoticeMsg, setImportNoticeMsg] = useState<string | null>(null);
   const [importDrafts, setImportDrafts] = useState<Array<ImportedQuestionDraft & { included: boolean }>>([]);
 
   const loadData = useCallback(async () => {
@@ -387,6 +389,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     }
 
     setImportBusy(true);
+    setImportErrorMsg(null);
+    setImportNoticeMsg(null);
     setErrorMsg(null);
     setSuccessMsg(null);
     let temporaryPath: string | null = null;
@@ -413,18 +417,22 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
       });
       setImportDrafts(result.questions.map((question) => ({ ...question, included: true })));
       setImportFile(null);
+      setImportNoticeMsg(
+        result.warning ||
+          (result.skippedPageScanImages > 0
+            ? result.skippedPageScanImages + ' halaman berupa scan penuh. Gambar pada halaman tersebut mungkin perlu ditambahkan manual saat meninjau soal.'
+            : null),
+      );
       setSuccessMsg(
-        result.warning
-          ? `${result.questionCount} soal berhasil dibaca. ${result.warning}`
-          : `${result.questionCount} soal berhasil dibaca dari ${result.pageCount} halaman. Periksa draf sebelum menyimpannya.`,
+        result.questionCount + ' soal berhasil dibaca dari ' + result.pageCount + ' halaman. Periksa draf sebelum menyimpannya.',
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal membaca soal dari PDF.');
+      setImportErrorMsg(err instanceof Error ? err.message : 'Gagal membaca soal dari PDF.');
     } finally {
       if (temporaryPath && supabase) {
         const { error: cleanupError } = await supabase.storage.from(STORAGE_BUCKET).remove([temporaryPath]);
         if (cleanupError) {
-          setErrorMsg((prev) => [prev, 'File PDF sementara belum berhasil dibersihkan dari penyimpanan.'].filter(Boolean).join(' '));
+          setImportErrorMsg((prev) => [prev, 'File PDF sementara belum berhasil dibersihkan dari penyimpanan.'].filter(Boolean).join(' '));
         }
       }
       setImportBusy(false);
@@ -481,7 +489,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         has_illustration: true,
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan gambar pada soal.');
+      setImportErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan gambar pada soal.');
     }
   };
 
@@ -494,6 +502,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     }
 
     setImportSaving(true);
+    setImportErrorMsg(null);
     setErrorMsg(null);
     const createdIds: string[] = [];
     try {
@@ -540,7 +549,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
       if (createdIds.length > 0) {
         await supabase.from('questions').delete().in('id', createdIds);
       }
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan soal hasil impor.');
+      setImportErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan soal hasil impor.');
     } finally {
       setImportSaving(false);
     }
@@ -730,6 +739,18 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
               </button>
             </div>
 
+            {importErrorMsg && (
+              <div className="mx-5 mt-4 flex items-start gap-2 rounded-xl border border-[#FA6D56]/40 bg-[#FFF0ED] p-3 text-xs text-[#B42318] sm:mx-6">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{importErrorMsg}</span>
+              </div>
+            )}
+            {importNoticeMsg && (
+              <div className="mx-5 mt-4 flex items-start gap-2 rounded-xl border border-[#F2D7A5] bg-[#FFF8E8] p-3 text-xs leading-relaxed text-[#8A5700] sm:mx-6">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{importNoticeMsg}</span>
+              </div>
+            )}
             {importDrafts.length === 0 ? (
               <form onSubmit={handleImportQuestionPaper} className="space-y-5 overflow-y-auto p-5 sm:p-6">
                 <div>
@@ -989,6 +1010,41 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                             <option value="B">Benar</option>
                             <option value="S">Salah</option>
                           </select>
+                        </div>
+                      )}
+
+                      {draft.question_type === 'isian_singkat' && (
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Variasi jawaban benar (pisahkan dengan koma)</label>
+                          <input
+                            type="text"
+                            value={(draft.answer_key_json.accepted || []).join(', ')}
+                            onChange={(e) => updateImportedDraft(index, { answer_key_json: { ...draft.answer_key_json, accepted: e.target.value.split(',').map((item) => item.trim()).filter(Boolean) } })}
+                            className="w-full rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {draft.question_type === 'uraian' && (
+                        <div className="space-y-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Kata kunci jawaban (pisahkan dengan koma)</label>
+                            <input
+                              type="text"
+                              value={(draft.answer_key_json.keywords || []).join(', ')}
+                              onChange={(e) => updateImportedDraft(index, { answer_key_json: { ...draft.answer_key_json, keywords: e.target.value.split(',').map((item) => item.trim()).filter(Boolean) } })}
+                              className="w-full rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Rubrik penilaian</label>
+                            <textarea
+                              rows={2}
+                              value={draft.rubric || ''}
+                              onChange={(e) => updateImportedDraft(index, { rubric: e.target.value })}
+                              className="w-full rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                            />
+                          </div>
                         </div>
                       )}
 
