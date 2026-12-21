@@ -204,7 +204,7 @@ export interface AdminDeleteStudentResult {
 }
 
 export async function adminDeleteStudent(userId: string): Promise<AdminDeleteStudentResult> {
-  return apiFetch('/api/admin-users', {
+  return apiFetch<AdminDeleteStudentResult>('/api/admin-users', {
     method: 'DELETE',
     body: JSON.stringify({ action: 'delete_student', userId, confirmation: 'HAPUS' }),
   });
@@ -220,7 +220,7 @@ export interface AdminDeleteAllStudentsResult {
 }
 
 export async function adminDeleteAllStudents(): Promise<AdminDeleteAllStudentsResult> {
-  return apiFetch('/api/admin-users', {
+  return apiFetch<AdminDeleteAllStudentsResult>('/api/admin-users', {
     method: 'DELETE',
     body: JSON.stringify({ action: 'delete_all_students', confirmation: 'HAPUS SEMUA SISWA' }),
   });
