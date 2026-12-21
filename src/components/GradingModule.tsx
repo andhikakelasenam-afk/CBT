@@ -8,7 +8,7 @@ import { formatDateTimeId } from '../lib/utils';
 export function GradingModule() {
   const [attempts, setAttempts] = useState<ExamAttemptItem[]>([]);
   const [selectedAttempt, setSelectedAttempt] = useState<ExamAttemptItem | null>(null);
-  const [essayAnswers, setEssayAnswers] = useState<ExamAnswerItem[]>([]);
+  const [manualAnswers, setManualAnswers] = useState<ExamAnswerItem[]>([]);
   const [draftScores, setDraftScores] = useState<Record<string, number>>({});
   const [draftFeedback, setDraftFeedback] = useState<Record<string, string>>({});
   const [aiBusyId, setAiBusyId] = useState<string | null>(null);
@@ -61,23 +61,23 @@ export function GradingModule() {
       return;
     }
 
-    const essays = ((data || []) as ExamAnswerItem[]).filter(
-      (a) => a.question?.question_type === 'uraian',
+    const manualItems = ((data || []) as ExamAnswerItem[]).filter(
+      (a) => a.question?.question_type === 'isian_singkat' || a.question?.question_type === 'uraian',
     );
-    setEssayAnswers(essays);
+    setManualAnswers(manualItems);
 
     const scores: Record<string, number> = {};
     const fbs: Record<string, string> = {};
-    for (const e of essays) {
-      scores[e.id] = e.score_awarded ?? 0;
-      fbs[e.id] = e.teacher_feedback || '';
+    for (const answer of manualItems) {
+      scores[answer.id] = answer.score_awarded ?? 0;
+      fbs[answer.id] = answer.teacher_feedback || '';
     }
     setDraftScores(scores);
     setDraftFeedback(fbs);
   };
 
   const handleSuggestAi = async (ans: ExamAnswerItem) => {
-    if (!ans.question) return;
+    if (!ans.question || ans.question.question_type !== 'uraian') return;
     setAiBusyId(ans.id);
     setErrorMsg(null);
     try {
@@ -108,7 +108,7 @@ export function GradingModule() {
         scoreAwarded: Number(draftScores[ans.id] ?? 0),
         teacherFeedback: draftFeedback[ans.id] || '',
       });
-      setSuccessMsg('Skor koreksi uraian disimpan dan nilai akhir ujian telah dihitung ulang.');
+      setSuccessMsg('Skor isian singkat/uraian disimpan dan nilai akhir ujian telah dihitung ulang.');
       await loadQueue();
       await openAttempt(selectedAttempt);
     } catch (err) {
@@ -123,7 +123,7 @@ export function GradingModule() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-[#1D2939]">Penilaian Otomatis & Koreksi Manual</h1>
         <p className="mt-1 text-sm text-[#5B6778]">
-          Soal objektif telah dinilai otomatis di server PostgreSQL. Koreksi jawaban uraian siswa di sini dengan bantuan rubrik opsional Gemini AI.
+          Soal objektif dinilai otomatis. Periksa jawaban isian singkat dan uraian di sini, lalu berikan skor manual. Saran rubrik Gemini tersedia khusus untuk uraian.
         </p>
       </div>
 
@@ -191,7 +191,7 @@ export function GradingModule() {
         <div className="lg:col-span-7 space-y-4">
           {!selectedAttempt ? (
             <div className="rounded-3xl bg-white border border-[#E5EBF0] p-10 text-center text-sm text-[#5B6778]">
-              Pilih salah satu hasil ujian siswa di sebelah kiri untuk meninjau skor atau mengoreksi soal uraian.
+              Pilih salah satu hasil ujian siswa di sebelah kiri untuk meninjau skor atau mengoreksi jawaban isian singkat dan uraian.
             </div>
           ) : (
             <div className="rounded-3xl bg-white border border-[#E5EBF0] p-6 space-y-5">
@@ -212,27 +212,31 @@ export function GradingModule() {
                 </div>
               </div>
 
-              {essayAnswers.length === 0 ? (
+              {manualAnswers.length === 0 ? (
                 <p className="text-xs text-[#5B6778]">
-                  Paket ujian ini tidak memiliki butir soal uraian. Seluruh nilai dihitung otomatis oleh PostgreSQL.
+                  Paket ujian ini tidak memiliki butir isian singkat atau uraian yang perlu dikoreksi manual.
                 </p>
               ) : (
                 <div className="space-y-4">
-                  {essayAnswers.map((ans, idx) => (
+                  {manualAnswers.map((ans, idx) => {
+                    const isEssay = ans.question?.question_type === 'uraian';
+                    return (
                     <div key={ans.id} className="rounded-2xl bg-[#F8FAFC] p-4 space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs font-semibold text-[#2E7D71]">
-                          Uraian #{idx + 1} · Maks {ans.max_points} poin
+                          {isEssay ? 'Uraian' : 'Isian Singkat'} #{idx + 1} · Maks {ans.max_points} poin
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => void handleSuggestAi(ans)}
-                          disabled={aiBusyId === ans.id}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E7D71] hover:underline cursor-pointer disabled:opacity-50"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>{aiBusyId === ans.id ? 'Menilai...' : 'Saran Rubrik AI'}</span>
-                        </button>
+                        {isEssay && (
+                          <button
+                            type="button"
+                            onClick={() => void handleSuggestAi(ans)}
+                            disabled={aiBusyId === ans.id}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E7D71] hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            <span>{aiBusyId === ans.id ? 'Menilai...' : 'Saran Rubrik AI'}</span>
+                          </button>
+                        )}
                       </div>
 
                       <p className="text-sm font-medium text-[#1D2939]">{ans.question?.stem}</p>
@@ -284,7 +288,8 @@ export function GradingModule() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
