@@ -450,6 +450,93 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     );
   };
 
+  const handleImportedTypeChange = (index: number, nextType: QuestionType) => {
+    setImportDrafts((previous) =>
+      previous.map((draft, currentIndex) => {
+        if (currentIndex !== index) return draft;
+        const existingOptions = Array.isArray(draft.options_json)
+          ? draft.options_json
+          : [
+              { id: 'A', text: '' },
+              { id: 'B', text: '' },
+              { id: 'C', text: '' },
+              { id: 'D', text: '' },
+            ];
+
+        if (nextType === 'pg') {
+          return {
+            ...draft,
+            question_type: nextType,
+            options_json: existingOptions,
+            answer_key_json: { correct: 'A' },
+            points: draft.points || 10,
+          };
+        }
+        if (nextType === 'pg_kompleks') {
+          return {
+            ...draft,
+            question_type: nextType,
+            options_json: existingOptions,
+            answer_key_json: { correct: ['A'] },
+            points: draft.points || 10,
+          };
+        }
+        if (nextType === 'benar_salah') {
+          return {
+            ...draft,
+            question_type: nextType,
+            options_json: [
+              { id: 'B', text: 'Benar' },
+              { id: 'S', text: 'Salah' },
+            ],
+            answer_key_json: { correct: 'B' },
+            points: draft.points || 10,
+          };
+        }
+        if (nextType === 'menjodohkan') {
+          const matching = draft.options_json && !Array.isArray(draft.options_json)
+            ? draft.options_json
+            : {
+                left: [
+                  { id: 'L1', text: '' },
+                  { id: 'L2', text: '' },
+                  { id: 'L3', text: '' },
+                ],
+                right: [
+                  { id: 'R1', text: '' },
+                  { id: 'R2', text: '' },
+                  { id: 'R3', text: '' },
+                ],
+              };
+          return {
+            ...draft,
+            question_type: nextType,
+            options_json: matching,
+            answer_key_json: { pairs: {} },
+            points: draft.points || 10,
+          };
+        }
+        if (nextType === 'isian_singkat') {
+          return {
+            ...draft,
+            question_type: nextType,
+            options_json: null,
+            answer_key_json: { accepted: [], case_sensitive: false },
+            points: draft.points || 10,
+          };
+        }
+        return {
+          ...draft,
+          question_type: 'uraian',
+          options_json: null,
+          answer_key_json: { keywords: [] },
+          rubric: draft.rubric || '',
+          points: 20,
+        };
+      }),
+    );
+  };
+
   const updateImportedOption = (draftIndex: number, optionIndex: number, text: string) => {
     setImportDrafts((previous) =>
       previous.map((draft, currentIndex) => {
@@ -922,7 +1009,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                           <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Jenis soal</label>
                           <select
                             value={draft.question_type}
-                            onChange={(e) => updateImportedDraft(index, { question_type: e.target.value as QuestionType })}
+                            onChange={(e) => handleImportedTypeChange(index, e.target.value as QuestionType)}
                             className="w-full rounded-xl border border-[#E5EBF0] bg-white px-2.5 py-2 text-xs"
                           >
                             {ALL_TYPES.map((type) => (
