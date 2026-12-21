@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { NavSectionId } from './types/cbt';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShellLayout } from './components/ShellLayout';
