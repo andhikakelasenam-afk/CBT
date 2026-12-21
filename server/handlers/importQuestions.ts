@@ -419,7 +419,11 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       '- Sertakan source_page sesuai halaman sumber agar guru mudah memeriksa hasil.',
       '- Jika sebuah soal terpotong, ambigu, atau kunci tidak jelas, tandai needs_review=true.',
       '- Beri topic singkat jika bisa dikenali. Bobot default 10 poin, uraian 20 poin jika tidak disebutkan.',
-      '- Output hanya JSON sesuai skema; jangan masukkan nomor soal ke dalam stem bila nomor dapat dipisahkan.',
+      '- Output hanya objek JSON dengan properti tingkat atas questions berupa array. Setiap elemen harus memiliki question_type, difficulty, topic, stem, points, options, correct_choice, correct_choices, match_left, match_right, match_pairs, accepted_answers, keywords, rubric, explanation, source_page, image_ref, image_alt, has_illustration, dan needs_review.', 
+      '- question_type harus salah satu: pg, pg_kompleks, benar_salah, menjodohkan, isian_singkat, uraian. difficulty harus mudah, sedang, atau sulit.',
+      '- options adalah array objek {id,text}; pasangan menjodohkan menggunakan match_left/match_right array {id,text} serta match_pairs array {left_id,right_id}. Untuk properti yang tidak relevan, gunakan array kosong atau string kosong.',
+      '- Output JSON harus berbentuk {"questions":[...]}, tanpa pembungkus properti response dan tanpa markdown.',
+      '- Jangan masukkan nomor soal ke dalam stem bila nomor dapat dipisahkan.',
       '',
       'Referensi gambar yang berhasil dipisahkan:',
       imageContext,
@@ -546,8 +550,14 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
     try {
       parsedOutput = JSON.parse(jsonText) as { questions?: ParsedQuestion[] };
     } catch {
-      sendJson(res, 502, { error: 'Hasil analisis Gemini tidak berbentuk JSON yang valid. Coba ulangi impor.' });
+      sendJson(res, 502, { error: 'Hasil analisis AI tidak berbentuk JSON yang valid. Coba ulangi impor.' });
       return;
+    }
+
+    // Some Workers AI JSON-mode responses wrap the requested object in a "response" field.
+    if (!Array.isArray(parsedOutput.questions)) {
+      const wrapped = (parsedOutput as unknown as { response?: { questions?: ParsedQuestion[] } }).response;
+      if (Array.isArray(wrapped?.questions)) parsedOutput = wrapped;
     }
 
     const normalized = (parsedOutput.questions || [])
