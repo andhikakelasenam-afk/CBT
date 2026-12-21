@@ -27,6 +27,11 @@ const CreateUserSchema = z.discriminatedUnion('role', [
   StaffCreateUserSchema,
 ]);
 
+const ResetStudentPasswordSchema = z.object({
+  action: z.literal('reset_student_password'),
+  userId: z.string().uuid(),
+}).strict();
+
 const UpdateUserSchema = z.object({
   userId: z.string().uuid(),
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -34,7 +39,12 @@ const UpdateUserSchema = z.object({
   nisnNip: z.string().trim().max(40).optional().nullable(),
   classId: z.string().uuid().optional().nullable(),
   isActive: z.boolean().optional(),
-});
+}).strict();
+
+const AdminUserPatchSchema = z.union([
+  ResetStudentPasswordSchema,
+  UpdateUserSchema,
+]);
 
 const STUDENT_AUTH_DOMAIN = 'siswa.cbt.invalid';
 
@@ -149,9 +159,82 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
 
     if (req.method === 'PATCH') {
       const rawBody = await readJsonBody(req);
-      const parsed = UpdateUserSchema.safeParse(rawBody);
+      const parsed = AdminUserPatchSchema.safeParse(rawBody);
       if (!parsed.success) {
         sendJson(res, 400, { error: 'Data pembaruan pengguna tidak valid.' });
+        return;
+      }
+
+      if ('action' in parsed.data && parsed.data.action === 'reset_student_password') {
+        let adminClient;
+        try {
+          adminClient = createAdminSupabaseClient();
+        } catch {
+          sendJson(res, 503, {
+            error: 'Layanan Admin Supabase belum dikonfigurasi di server. Hubungi pengelola aplikasi.',
+          });
+          return;
+        }
+
+        const { userId } = parsed.data;
+        const { data: student, error: studentError } = await adminClient
+          .from('profiles')
+          .select('id, username, role, nisn_nip, is_active')
+          .eq('id', userId)
+          .maybeSingle();
+
+        if (studentError || !student) {
+          sendJson(res, 404, { error: 'Akun siswa tidak ditemukan.' });
+          return;
+        }
+        if (student.role !== 'siswa') {
+          sendJson(res, 400, { error: 'Reset password melalui fitur ini hanya berlaku untuk akun siswa.' });
+          return;
+        }
+        if (!student.username || !/^\d{10}$/.test(student.nisn_nip || '')) {
+          sendJson(res, 400, { error: 'Data kode siswa atau NISN belum lengkap. Perbarui data siswa terlebih dahulu.' });
+          return;
+        }
+
+        const { error: passwordError } = await adminClient.auth.admin.updateUserById(
+          userId,
+          { password: student.nisn_nip },
+        );
+
+        if (passwordError) {
+          sendJson(res, 500, { error: 'Supabase gagal mengatur ulang kata sandi siswa. Coba kembali.' });
+          return;
+        }
+
+        // The Auth password-change trigger clears this flag; set it again after the
+        // admin reset so the student must replace the temporary NISN password.
+        const { error: flagError } = await adminClient
+          .from('profiles')
+          .update({ must_change_password: true })
+          .eq('id', userId);
+
+        if (flagError) {
+          console.error('Password reset succeeded but first-login flag update failed:', {
+            userId,
+            code: flagError.code,
+          });
+          sendJson(res, 500, {
+            error: 'Kata sandi sementara sudah diatur ulang, tetapi status wajib ganti kata sandi belum tersimpan. Hubungi pengelola aplikasi sebelum siswa masuk.',
+          });
+          return;
+        }
+
+        await auth.userClient.from('audit_logs').insert({
+          actor_id: auth.userId,
+          action: 'reset_student_password',
+          entity_type: 'profile',
+          entity_id: userId,
+          details_json: { username: student.username, temporary_password: 'nisn' },
+        });
+
+        sendJson(res, 200, {
+          message: 'Kata sandi siswa berhasil direset ke NISN. Siswa wajib menggantinya saat masuk berikutnya.',
+        });
         return;
       }
 
