@@ -50,6 +50,8 @@ export interface MaterialItem {
   storage_path: string;
   file_size_bytes: number;
   mime_type: string;
+  source_type: 'upload' | 'link';
+  source_url: string | null;
   page_count: number;
   extracted_text: string;
   summary: string | null;

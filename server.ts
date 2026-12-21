@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleHealth } from './server/handlers/health.js';
 import { handleExtractPdf } from './server/handlers/extractPdf.js';
+import { handleImportMaterialUrl } from './server/handlers/importMaterialUrl.js';
 import { handleGenerateQuestions } from './server/handlers/generateQuestions.js';
 import { handleGradeEssay } from './server/handlers/gradeEssay.js';
 import { handleAdminUsers } from './server/handlers/adminUsers.js';
@@ -25,6 +26,7 @@ async function startServer() {
   // Unified API routes (shared with Vercel /api/* handlers)
   app.all('/api/health', (req, res) => void handleHealth(req, res));
   app.all('/api/extract-pdf', (req, res) => void handleExtractPdf(req, res));
+  app.all('/api/import-material-url', (req, res) => void handleImportMaterialUrl(req, res));
   app.all('/api/generate-questions', (req, res) => void handleGenerateQuestions(req, res));
   app.all('/api/grade-essay', (req, res) => void handleGradeEssay(req, res));
   app.all('/api/admin-users', (req, res) => void handleAdminUsers(req, res));

@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileText, Trash2, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Link2,
+  Trash2,
+} from 'lucide-react';
 import type { ClassItem, MaterialItem, Profile, SubjectItem } from '../types/cbt';
-import { extractPdfViaServer } from '../lib/api';
+import { importMaterialFromUrl } from '../lib/api';
 import { STORAGE_BUCKET, supabase } from '../lib/supabase';
-import { fileToBase64, formatDateTimeId, formatFileSize } from '../lib/utils';
+import { formatDateTimeId, formatFileSize } from '../lib/utils';
 
 interface MaterialsModuleProps {
   profile: Profile;
@@ -18,11 +25,11 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [classId, setClassId] = useState('');
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [generateSummary, setGenerateSummary] = useState(true);
-  const [uploading, setUploading] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [activeMaterial, setActiveMaterial] = useState<MaterialItem | null>(null);
 
   const loadData = useCallback(async () => {
@@ -48,7 +55,7 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
       setClasses((cRes.data || []) as ClassItem[]);
       if (!subjectId && subjList.length > 0) setSubjectId(subjList[0].id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat materi PDF dari Supabase.');
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat materi dari Supabase.');
     } finally {
       setLoading(false);
     }
@@ -58,77 +65,55 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
     void loadData();
   }, [loadData]);
 
-  const handleUploadAndExtract = async (e: React.FormEvent) => {
+  const handleImportFromUrl = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase || !selectedFile || !subjectId) return;
-    if (selectedFile.type !== 'application/pdf') {
-      setErrorMsg('Hanya file dokumen PDF (.pdf) yang diperbolehkan.');
-      return;
-    }
-    if (selectedFile.size > 8 * 1024 * 1024) {
-      setErrorMsg('Ukuran maksimal file PDF adalah 8 MB.');
-      return;
-    }
+    if (!supabase || !sourceUrl.trim() || !subjectId) return;
 
-    setUploading(true);
+    setImporting(true);
     setErrorMsg(null);
     setSuccessMsg(null);
 
     try {
-      const subjName = subjects.find((s) => s.id === subjectId)?.name || '';
-      const base64Data = await fileToBase64(selectedFile);
-
-      // 1. Ekstraksi teks & ringkasan via backend server
-      const extracted = await extractPdfViaServer({
-        fileName: selectedFile.name,
-        base64Data,
+      const subjectName = subjects.find((subject) => subject.id === subjectId)?.name || '';
+      const imported = await importMaterialFromUrl({
+        url: sourceUrl.trim(),
         generateSummary,
-        subjectName: subjName,
+        subjectName,
       });
 
-      // 2. Upload file PDF asli ke Supabase Storage bucket private cbt-assets
-      const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const storagePath = `materials/${profile.id}/${Date.now()}_${safeName}`;
-      const { error: storageErr } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(storagePath, selectedFile, {
-          contentType: 'application/pdf',
-          upsert: false,
-        });
-
-      if (storageErr) {
-        throw new Error(`Upload ke Supabase Storage gagal: ${storageErr.message}`);
-      }
-
-      // 3. Simpan metadata + teks hasil ekstraksi ke tabel public.materials
+      const suggestedTitle = imported.fileName.replace(/\.(pdf|txt)$/i, '').replace(/[-_]+/g, ' ');
       const { error: dbErr } = await supabase.from('materials').insert({
-        title: title.trim() || selectedFile.name.replace(/\.pdf$/i, ''),
+        title: title.trim() || suggestedTitle || 'Materi Online',
         subject_id: subjectId,
         class_id: classId || null,
-        file_name: selectedFile.name,
-        storage_path: storagePath,
-        file_size_bytes: selectedFile.size,
-        mime_type: 'application/pdf',
-        page_count: extracted.pageCount,
-        extracted_text: extracted.extractedText,
-        summary: extracted.summary,
+        file_name: imported.fileName,
+        storage_path: '',
+        file_size_bytes: imported.fileSizeBytes,
+        mime_type: imported.mimeType,
+        page_count: imported.pageCount,
+        extracted_text: imported.extractedText,
+        summary: imported.summary,
+        source_type: 'link',
+        source_url: sourceUrl.trim(),
         uploaded_by: profile.id,
       });
 
       if (dbErr) throw dbErr;
 
       setTitle('');
-      setSelectedFile(null);
+      setSourceUrl('');
       setSuccessMsg(
-        extracted.warning
-          ? `PDF tersimpan dan teks diekstrak (${extracted.pageCount} hal). Catatan: ${extracted.warning}`
-          : `PDF berhasil diunggah dan diekstrak (${extracted.pageCount} halaman).`,
+        imported.warning
+          ? `Materi berhasil dibaca dan disimpan. ${imported.warning}`
+          : imported.pageCount > 0
+            ? `Materi berhasil dibaca (${imported.pageCount} halaman) dan siap digunakan untuk membuat soal AI.`
+            : 'Dokumen Google Docs berhasil dibaca dan siap digunakan untuk membuat soal AI.',
       );
       await loadData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunggah atau mengekstrak PDF.');
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membaca atau menyimpan materi dari tautan.');
     } finally {
-      setUploading(false);
+      setImporting(false);
     }
   };
 
@@ -136,7 +121,12 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
     if (!supabase) return;
     setErrorMsg(null);
     try {
-      await supabase.storage.from(STORAGE_BUCKET).remove([item.storage_path]);
+      if ((item.source_type || 'upload') === 'upload' && item.storage_path) {
+        const { error: storageError } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .remove([item.storage_path]);
+        if (storageError) throw storageError;
+      }
       const { error } = await supabase.from('materials').delete().eq('id', item.id);
       if (error) throw error;
       if (activeMaterial?.id === item.id) setActiveMaterial(null);
@@ -149,35 +139,40 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-[#1D2939]">Materi Ajar & Ekstraksi PDF</h1>
+        <h1 className="text-xl sm:text-2xl font-bold text-[#1D2939]">Materi Online & Google Drive</h1>
         <p className="mt-1 text-sm text-[#5B6778]">
-          Unggah modul PDF ke Supabase Storage, ekstrak isi teks otomatis di server, dan gunakan sebagai sumber pembuatan soal AI Gemini.
+          Tempel tautan materi. Aplikasi akan membaca isi PDF atau Google Docs, menyimpan teksnya, dan menjadikannya sumber Generator Soal AI Gemini.
         </p>
       </div>
 
       {errorMsg && (
-        <div className="flex items-start gap-2 rounded-2xl bg-[#FFF0ED] border border-[#FA6D56]/40 p-4 text-xs text-[#B42318]">
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 rounded-2xl border border-[#FA6D56]/40 bg-[#FFF0ED] p-4 text-xs text-[#B42318]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="flex items-start gap-2 rounded-2xl bg-[#EAF6F4] border border-[#4FB3A2]/50 p-4 text-xs text-[#1E5C53]">
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 rounded-2xl border border-[#4FB3A2]/50 bg-[#EAF6F4] p-4 text-xs text-[#1E5C53]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <form
-          onSubmit={handleUploadAndExtract}
-          className="lg:col-span-5 rounded-3xl bg-white border border-[#E5EBF0] p-6 space-y-4"
+          onSubmit={handleImportFromUrl}
+          className="space-y-4 rounded-3xl border border-[#E5EBF0] bg-white p-5 sm:p-6 lg:col-span-5"
         >
-          <h2 className="text-base font-bold text-[#1D2939]">Unggah Materi PDF Baru</h2>
+          <div>
+            <h2 className="text-base font-bold text-[#1D2939]">Tambahkan Materi dari Link</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#7A8797]">
+              Tidak perlu mengunggah file dari perangkat.
+            </p>
+          </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1D2939] mb-1.5">Judul Materi</label>
+            <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Judul Materi</label>
             <input
               type="text"
               required
@@ -188,33 +183,33 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-[#1D2939] mb-1.5">Mata Pelajaran</label>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Mata Pelajaran</label>
               <select
                 value={subjectId}
                 onChange={(e) => setSubjectId(e.target.value)}
                 required
                 className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
               >
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
+                {subjects.map((subject) => (
+                  <option key={subject.id} value={subject.id}>
+                    {subject.name}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1D2939] mb-1.5">Kelas</label>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Kelas</label>
               <select
                 value={classId}
                 onChange={(e) => setClassId(e.target.value)}
                 className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
               >
                 <option value="">Semua Kelas 6</option>
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
+                {classes.map((schoolClass) => (
+                  <option key={schoolClass.id} value={schoolClass.id}>
+                    {schoolClass.name}
                   </option>
                 ))}
               </select>
@@ -222,110 +217,151 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1D2939] mb-1.5">File PDF (maks. 8 MB)</label>
-            <label className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-6 text-center cursor-pointer hover:border-[#4FB3A2]">
-              <Upload className="h-5 w-5 text-[#2E7D71]" />
-              <span className="mt-2 text-xs font-semibold text-[#1D2939]">
-                {selectedFile ? selectedFile.name : 'Pilih dokumen PDF dari perangkat'}
-              </span>
-              {selectedFile && (
-                <span className="mt-0.5 text-[11px] text-[#5B6778]">
-                  {formatFileSize(selectedFile.size)}
-                </span>
-              )}
-              <input
-                type="file"
-                accept="application/pdf"
-                className="hidden"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-              />
+            <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">
+              Link Materi Online / PDF / Google Drive / Google Docs
             </label>
+            <div className="relative">
+              <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A8797]" />
+              <input
+                type="url"
+                required
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                placeholder="https://alamat-materi-atau-drive..."
+                className="w-full rounded-xl border border-[#E5EBF0] py-3 pl-10 pr-3.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#7A8797]">
+              Link Google Drive harus diatur ke <strong>Siapa saja yang memiliki link — Pelihat</strong>. Ukuran PDF maksimal 8 MB.
+            </p>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-[#475467] cursor-pointer">
+          <label className="flex cursor-pointer items-start gap-2 text-xs text-[#475467]">
             <input
               type="checkbox"
               checked={generateSummary}
               onChange={(e) => setGenerateSummary(e.target.checked)}
-              className="rounded border-[#CBD5E1] text-[#4FB3A2]"
+              className="mt-0.5 rounded border-[#CBD5E1] text-[#4FB3A2]"
             />
             <span>Buat ringkasan otomatis dengan AI Gemini (bila aktif)</span>
           </label>
 
           <button
             type="submit"
-            disabled={uploading || !selectedFile || !subjectId}
-            className="w-full rounded-xl bg-[#FA6D56] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E5553E] disabled:opacity-50 cursor-pointer"
+            disabled={importing || !sourceUrl.trim() || !subjectId}
+            className="w-full cursor-pointer rounded-xl bg-[#1713C7] px-4 py-3 text-sm font-semibold text-white hover:bg-[#2722D8] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {uploading ? 'Mengunggah & mengekstrak PDF...' : 'Unggah & Ekstrak Materi'}
+            {importing ? 'Membaca isi materi dari link...' : 'Baca Link & Simpan Materi'}
           </button>
+
+          <div className="rounded-2xl bg-[#F5F6FF] p-3.5 text-[11px] leading-relaxed text-[#4B4B80]">
+            <p className="font-bold">Jenis link yang didukung</p>
+            <p className="mt-1">PDF publik, PDF Google Drive, dokumen Google Docs, atau halaman materi web publik. Halaman yang hanya tampil setelah menjalankan JavaScript mungkin tidak terbaca.</p>
+          </div>
         </form>
 
-        <div className="lg:col-span-7 space-y-4">
-          <div className="rounded-3xl bg-white border border-[#E5EBF0] p-6">
-            <h2 className="text-base font-bold text-[#1D2939]">Daftar Materi Tersimpan</h2>
+        <div className="space-y-4 lg:col-span-7">
+          <div className="rounded-3xl border border-[#E5EBF0] bg-white p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-[#1D2939]">Daftar Materi Tersimpan</h2>
+              <span className="rounded-full bg-[#F0F1FF] px-2.5 py-1 text-[10px] font-semibold text-[#3430A8]">
+                {materials.length} materi
+              </span>
+            </div>
 
             {loading ? (
               <p className="mt-4 text-xs text-[#5B6778]">Memuat data materi...</p>
             ) : materials.length === 0 ? (
               <div className="mt-4 rounded-2xl bg-[#F8FAFC] p-6 text-center text-xs text-[#5B6778]">
-                Belum ada materi PDF tersimpan di Supabase.
+                Belum ada materi tersimpan. Tempel link materi pada formulir di samping.
               </div>
             ) : (
               <div className="mt-4 divide-y divide-[#EEF2F6]">
-                {materials.map((m) => (
-                  <div key={m.id} className="py-3.5 flex items-start justify-between gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setActiveMaterial(m)}
-                      className="text-left flex items-start gap-3 min-w-0 cursor-pointer"
-                    >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF6F4] text-[#2E7D71]">
-                        <FileText className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#1D2939] truncate">{m.title}</p>
-                        <p className="mt-0.5 text-xs text-[#5B6778] tabular-nums">
-                          {m.subject?.name || 'Umum'} · {m.page_count} hal · {formatFileSize(m.file_size_bytes)} ·{' '}
-                          {formatDateTimeId(m.created_at)}
-                        </p>
-                      </div>
-                    </button>
+                {materials.map((material) => {
+                  const isLink = material.source_type === 'link' || Boolean(material.source_url);
+                  return (
+                    <div key={material.id} className="flex items-start justify-between gap-3 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setActiveMaterial(material)}
+                        className="flex min-w-0 cursor-pointer items-start gap-3 text-left"
+                      >
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${isLink ? 'bg-[#F0F1FF] text-[#3430A8]' : 'bg-[#EAF6F4] text-[#2E7D71]'}`}>
+                          {isLink ? <Link2 className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-[#1D2939]">{material.title}</p>
+                          <p className="mt-0.5 text-xs text-[#5B6778]">
+                            {material.subject?.name || 'Umum'} ·{' '}
+                            {material.page_count > 0 ? `${material.page_count} halaman` : isLink ? 'Dokumen online' : 'PDF'} ·{' '}
+                            {formatDateTimeId(material.created_at)}
+                          </p>
+                        </div>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(m)}
-                      className="rounded-lg p-2 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36] shrink-0 cursor-pointer"
-                      aria-label={`Hapus ${m.title}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex shrink-0 items-center gap-1">
+                        {material.source_url && (
+                          <a
+                            href={material.source_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Buka sumber materi"
+                            aria-label={`Buka sumber materi ${material.title}`}
+                            className="rounded-lg p-2 text-[#3430A8] hover:bg-[#F0F1FF]"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(material)}
+                          className="cursor-pointer rounded-lg p-2 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36]"
+                          aria-label={`Hapus ${material.title}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
           {activeMaterial && (
-            <div className="rounded-3xl bg-white border border-[#E5EBF0] p-6 space-y-3">
+            <div className="space-y-3 rounded-3xl border border-[#E5EBF0] bg-white p-5 sm:p-6">
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-sm font-bold text-[#1D2939]">Pratinjau Hasil Ekstraksi: {activeMaterial.title}</h3>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[#1D2939]">Pratinjau Materi: {activeMaterial.title}</h3>
+                  {activeMaterial.source_url && (
+                    <a
+                      href={activeMaterial.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#3430A8] hover:underline"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Buka sumber asli
+                    </a>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setActiveMaterial(null)}
-                  className="text-xs font-medium text-[#5B6778] hover:text-[#1D2939] cursor-pointer"
+                  className="shrink-0 cursor-pointer text-xs font-medium text-[#5B6778] hover:text-[#1D2939]"
                 >
                   Tutup
                 </button>
               </div>
+
               {activeMaterial.summary && (
-                <div className="rounded-2xl bg-[#EAF6F4] p-4 text-xs text-[#1E5C53] whitespace-pre-line leading-relaxed">
-                  <p className="font-semibold mb-1">Ringkasan AI Gemini:</p>
+                <div className="whitespace-pre-line rounded-2xl bg-[#EAF6F4] p-4 text-xs leading-relaxed text-[#1E5C53]">
+                  <p className="mb-1 font-semibold">Ringkasan AI Gemini:</p>
                   {activeMaterial.summary}
                 </div>
               )}
-              <div className="rounded-2xl bg-[#F8FAFC] p-4 text-xs text-[#334155] max-h-64 overflow-y-auto cbt-scroll whitespace-pre-wrap leading-relaxed">
-                {activeMaterial.extracted_text || 'Tidak ada teks yang terekstrak.'}
+              <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-2xl bg-[#F8FAFC] p-4 text-xs leading-relaxed text-[#334155] cbt-scroll">
+                {activeMaterial.extracted_text || 'Tidak ada teks yang berhasil dibaca dari materi ini.'}
               </div>
             </div>
           )}

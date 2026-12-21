@@ -27,7 +27,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Beranda', icon: LayoutDashboard, roles: ['admin', 'guru', 'siswa', 'guest'] },
-  { id: 'materials', label: 'Materi PDF', icon: FileText, roles: ['admin', 'guru'] },
+  { id: 'materials', label: 'Materi Online', icon: FileText, roles: ['admin', 'guru'] },
   { id: 'questions', label: 'Bank Soal', icon: BookOpen, roles: ['admin', 'guru'] },
   { id: 'exams', label: 'Paket Ujian', icon: ClipboardCheck, roles: ['admin', 'guru'] },
   { id: 'student-exams', label: 'Ujian Saya', icon: ClipboardCheck, roles: ['siswa'] },
