@@ -70,6 +70,21 @@ export async function extractPdfViaServer(input: {
   });
 }
 
+export interface ImportMaterialUrlResult extends ExtractPdfResult {
+  mimeType: string;
+}
+
+export async function importMaterialFromUrl(input: {
+  url: string;
+  generateSummary: boolean;
+  subjectName?: string;
+}): Promise<ImportMaterialUrlResult> {
+  return apiFetch<ImportMaterialUrlResult>('/api/import-material-url', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 export interface GeneratedQuestionDraft {
   question_type: QuestionType;
   difficulty: DifficultyLevel;
