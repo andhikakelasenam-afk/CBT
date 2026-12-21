@@ -5,6 +5,7 @@ import { HttpAuthError, requireAuth } from '../lib/supabase.js';
 const ResetActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('reset'), attemptId: z.string().uuid() }),
   z.object({ action: z.literal('undo'), resetId: z.string().uuid() }),
+  z.object({ action: z.literal('delete'), resetId: z.string().uuid() }),
 ]);
 
 export async function handleAdminResetAttempt(req: ApiRequest, res: ApiResponse) {
@@ -52,11 +53,23 @@ export async function handleAdminResetAttempt(req: ApiRequest, res: ApiResponse)
       return;
     }
 
-    const { data, error } = await auth.userClient.rpc('admin_undo_exam_attempt_reset', {
+    if (parsed.data.action === 'undo') {
+      const { data, error } = await auth.userClient.rpc('admin_undo_exam_attempt_reset', {
+        p_reset_id: parsed.data.resetId,
+      });
+      if (error) {
+        sendJson(res, 409, { error: error.message || 'Gagal membatalkan reset ujian.' });
+        return;
+      }
+      sendJson(res, 200, { result: data });
+      return;
+    }
+
+    const { data, error } = await auth.userClient.rpc('admin_delete_exam_attempt_reset', {
       p_reset_id: parsed.data.resetId,
     });
     if (error) {
-      sendJson(res, 409, { error: error.message || 'Gagal membatalkan reset ujian.' });
+      sendJson(res, 409, { error: error.message || 'Gagal menghapus cadangan Undo.' });
       return;
     }
     sendJson(res, 200, { result: data });
