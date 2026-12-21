@@ -16,6 +16,7 @@ import type {
   ChoiceOption,
   DifficultyLevel,
   MaterialItem,
+  MatchingOptions,
   Profile,
   QuestionItem,
   QuestionOptionsJson,
@@ -367,24 +368,24 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
 
     const selectedSubject = subjects.find((subject) => subject.id === importSubjectId);
     if (!selectedSubject) {
-      setErrorMsg('Pilih mata pelajaran untuk soal yang akan diimpor.');
+      setImportErrorMsg('Pilih mata pelajaran untuk soal yang akan diimpor.');
       return;
     }
     if (importMode === 'file' && !importFile) {
-      setErrorMsg('Pilih file PDF dari komputer terlebih dahulu.');
+      setImportErrorMsg('Pilih file PDF dari komputer terlebih dahulu.');
       return;
     }
     if (importMode === 'drive' && !importUrl.trim()) {
-      setErrorMsg('Masukkan tautan Google Drive terlebih dahulu.');
+      setImportErrorMsg('Masukkan tautan Google Drive terlebih dahulu.');
       return;
     }
 
     if (importFile && importFile.size > 8 * 1024 * 1024) {
-      setErrorMsg('Ukuran PDF maksimal 8 MB.');
+      setImportErrorMsg('Ukuran PDF maksimal 8 MB.');
       return;
     }
     if (importFile && importFile.type !== 'application/pdf') {
-      setErrorMsg('Untuk impor soal, gunakan file PDF. Dokumen Word/Google Docs dapat disimpan sebagai PDF terlebih dahulu.');
+      setImportErrorMsg('Untuk impor soal, gunakan file PDF. Dokumen Word/Google Docs dapat disimpan sebagai PDF terlebih dahulu.');
       return;
     }
 
@@ -554,14 +555,46 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     );
   };
 
+  const updateImportedMatchingItem = (
+    draftIndex: number,
+    side: 'left' | 'right',
+    itemIndex: number,
+    text: string,
+  ) => {
+    setImportDrafts((previous) =>
+      previous.map((draft, currentIndex) => {
+        if (currentIndex !== draftIndex || !draft.options_json || Array.isArray(draft.options_json)) return draft;
+        const matching = draft.options_json as MatchingOptions;
+        const nextSide = [...matching[side]];
+        nextSide[itemIndex] = { ...nextSide[itemIndex], text };
+        return { ...draft, options_json: { ...matching, [side]: nextSide } };
+      }),
+    );
+  };
+
+  const updateImportedMatchingPair = (draftIndex: number, leftId: string, rightId: string) => {
+    setImportDrafts((previous) =>
+      previous.map((draft, currentIndex) => {
+        if (currentIndex !== draftIndex) return draft;
+        return {
+          ...draft,
+          answer_key_json: {
+            ...draft.answer_key_json,
+            pairs: { ...(draft.answer_key_json.pairs || {}), [leftId]: rightId },
+          },
+        };
+      }),
+    );
+  };
+
   const handleImportDraftImage = async (index: number, file: File) => {
     if (!supabase) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setErrorMsg('Gambar soal harus PNG, JPG, atau WebP.');
+      setImportErrorMsg('Gambar soal harus PNG, JPG, atau WebP.');
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      setErrorMsg('Ukuran gambar maksimal 4 MB.');
+      setImportErrorMsg('Ukuran gambar maksimal 4 MB.');
       return;
     }
     try {
@@ -1068,6 +1101,55 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                           ))}
                         </div>
                       )}
+
+                      {draft.question_type === 'menjodohkan' &&
+                        draft.options_json &&
+                        !Array.isArray(draft.options_json) && (
+                          <div className="space-y-3">
+                            <p className="text-[11px] font-bold text-[#475467]">Pasangan kolom kiri dan kanan</p>
+                            {((draft.options_json as MatchingOptions).left || []).map((leftItem, leftIndex) => (
+                              <div key={leftItem.id} className="grid grid-cols-1 gap-2 rounded-xl bg-[#F8FAFC] p-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-semibold text-[#667085]">
+                                    Pernyataan {leftItem.id}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={leftItem.text}
+                                    onChange={(e) => updateImportedMatchingItem(index, 'left', leftIndex, e.target.value)}
+                                    className="w-full rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-semibold text-[#667085]">Pasangkan dengan</label>
+                                  <div className="flex gap-2">
+                                    <select
+                                      value={draft.answer_key_json.pairs?.[leftItem.id] || ''}
+                                      onChange={(e) => updateImportedMatchingPair(index, leftItem.id, e.target.value)}
+                                      className="w-20 shrink-0 rounded-lg border border-[#E5EBF0] bg-white px-2 py-2 text-xs"
+                                    >
+                                      <option value="">--</option>
+                                      {((draft.options_json as MatchingOptions).right || []).map((right) => (
+                                        <option key={right.id} value={right.id}>{right.id}</option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="text"
+                                      value={(draft.options_json as MatchingOptions).right.find((right) => right.id === draft.answer_key_json.pairs?.[leftItem.id])?.text || ''}
+                                      onChange={(e) => {
+                                        const rightIndex = (draft.options_json as MatchingOptions).right.findIndex((right) => right.id === draft.answer_key_json.pairs?.[leftItem.id]);
+                                        if (rightIndex >= 0) updateImportedMatchingItem(index, 'right', rightIndex, e.target.value);
+                                      }}
+                                      placeholder="Teks pasangan kanan"
+                                      className="min-w-0 flex-1 rounded-lg border border-[#E5EBF0] px-3 py-2 text-xs"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                            <p className="text-[10px] text-[#667085]">Pastikan seluruh pasangan telah dipilih dan benar sebelum disimpan.</p>
+                          </div>
+                        )}
 
                       {draft.question_type === 'pg' && (
                         <div>
