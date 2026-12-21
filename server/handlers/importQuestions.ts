@@ -404,7 +404,7 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       '- Untuk pilihan ganda, pecah pilihan A/B/C/D menjadi options dengan id dan teks yang sesuai.',
       '- Jika ada kunci jawaban pada dokumen, gunakan kunci tersebut. Jika tidak ada, selesaikan soal dengan teliti dan tandai needs_review=true agar guru mengecek kembali.',
       '- Jangan menebak kunci jawaban. Jika tidak yakin, tandai needs_review=true dan berikan kunci paling masuk akal dengan penjelasan singkat.',
-      '- Jika ada gambar/diagram yang penting bagi soal, set has_illustration=true. Isi image_ref hanya jika salah satu referensi gambar berikut benar-benar merupakan gambar yang tepat untuk soal tersebut; jika gambar adalah satu halaman scan penuh atau tidak cocok, isi null.',
+      '- Jika ada gambar/diagram yang penting bagi soal, set has_illustration=true. Isi image_ref hanya jika salah satu referensi gambar berikut benar-benar merupakan gambar yang tepat untuk soal tersebut; jika gambar adalah satu halaman scan penuh atau tidak cocok, kosongkan image_ref.',
       '- image_ref hanya boleh menggunakan ID persis dari daftar di bawah. Jangan membuat ID sendiri.',
       '- Jangan menempelkan gambar yang tidak berkaitan ke sebuah soal.',
       '- Sertakan source_page sesuai halaman sumber agar guru mudah memeriksa hasil.',
