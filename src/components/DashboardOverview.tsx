@@ -274,11 +274,11 @@ export function DashboardOverview({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {(
               [
-                { id: 'materials', title: 'Materi PDF', caption: 'Bahan belajar kelas', icon: FileText, iconBg: 'bg-[#E9ECFF]', iconColor: 'text-[#362BCB]' },
-                { id: 'questions', title: 'Bank Soal', caption: 'Kelola kumpulan soal', icon: BookOpen, iconBg: 'bg-[#FFF0D9]', iconColor: 'text-[#BC7718]' },
-                { id: 'exams', title: 'Paket Ujian', caption: 'Atur jadwal dan token', icon: ClipboardCheck, iconBg: 'bg-[#E2F7F2]', iconColor: 'text-[#238776]' },
-                { id: 'grading', title: 'Koreksi', caption: 'Periksa jawaban siswa', icon: FileCheck2, iconBg: 'bg-[#FFE9E5]', iconColor: 'text-[#E35D47]' },
-                { id: 'reports', title: 'Laporan', caption: 'Pantau hasil ujian', icon: BarChart3, iconBg: 'bg-[#E8F0FF]', iconColor: 'text-[#3466B9]' },
+                { id: 'materials' as NavSectionId, title: 'Materi PDF', caption: 'Bahan belajar kelas', icon: FileText, iconBg: 'bg-[#E9ECFF]', iconColor: 'text-[#362BCB]' },
+                { id: 'questions' as NavSectionId, title: 'Bank Soal', caption: 'Kelola kumpulan soal', icon: BookOpen, iconBg: 'bg-[#FFF0D9]', iconColor: 'text-[#BC7718]' },
+                { id: 'exams' as NavSectionId, title: 'Paket Ujian', caption: 'Atur jadwal dan token', icon: ClipboardCheck, iconBg: 'bg-[#E2F7F2]', iconColor: 'text-[#238776]' },
+                { id: 'grading' as NavSectionId, title: 'Koreksi', caption: 'Periksa jawaban siswa', icon: FileCheck2, iconBg: 'bg-[#FFE9E5]', iconColor: 'text-[#E35D47]' },
+                { id: 'reports' as NavSectionId, title: 'Laporan', caption: 'Pantau hasil ujian', icon: BarChart3, iconBg: 'bg-[#E8F0FF]', iconColor: 'text-[#3466B9]' },
                 ...(profile.role === 'admin'
                   ? [{ id: 'users' as const, title: 'Pengguna', caption: 'Atur akun dan kelas', icon: Users, iconBg: 'bg-[#F5EAFE]', iconColor: 'text-[#8D54BB]' }]
                   : []),
