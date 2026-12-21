@@ -26,7 +26,7 @@ const ImportSchema = z.object({
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
-type ResourceKind = 'pdf' | 'text';
+type ResourceKind = 'pdf' | 'text' | 'html';
 
 function isBlockedIpv4(address: string): boolean {
   const p = address.split('.').map(Number);
@@ -127,9 +127,7 @@ function resolveSource(input: string): { url: URL; kind: ResourceKind; fileName:
     return { url: original, kind: 'pdf', fileName: 'materi-online.pdf' };
   }
 
-  throw new Error(
-    'Format tautan belum didukung. Gunakan PDF online, PDF di Google Drive, atau dokumen Google Docs.',
-  );
+  return { url: original, kind: 'html', fileName: 'materi-online.html' };
 }
 
 async function fetchPublicResource(startUrl: URL): Promise<Response> {
@@ -198,6 +196,31 @@ async function readLimitedBody(response: Response): Promise<Buffer> {
   }
 
   return Buffer.concat(chunks, total);
+}
+
+function htmlToText(html: string): string {
+  const article =
+    /<article\b[^>]*>[\s\S]*?<\/article>/i.exec(html)?.[0] ||
+    /<main\b[^>]*>[\s\S]*?<\/main>/i.exec(html)?.[0] ||
+    html;
+
+  return article
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|nav|footer|header|form)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_match, decimal: string) => String.fromCodePoint(Number(decimal)))
+    .replace(/&#x([\da-f]+);/gi, (_match, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function getFileName(response: Response, fallback: string): string {
@@ -310,9 +333,15 @@ export async function handleImportMaterialUrl(req: ApiRequest, res: ApiResponse)
     } else if (source.kind === 'text' && mimeType.startsWith('text/plain')) {
       actualMimeType = 'text/plain';
       extractedText = body.toString('utf8').replace(/\u0000/g, '').trim();
+    } else if (
+      source.kind === 'html' &&
+      (mimeType.startsWith('text/html') || mimeType === 'application/xhtml+xml' || mimeType.startsWith('text/plain'))
+    ) {
+      actualMimeType = mimeType || 'text/html';
+      extractedText = htmlToText(body.toString('utf8').replace(/\u0000/g, ''));
     } else {
       throw new Error(
-        'Isi tautan bukan PDF atau teks Google Docs yang didukung. Pastikan link mengarah ke PDF atau Google Docs yang dapat dilihat publik.',
+        'Isi tautan bukan PDF, halaman web, atau dokumen Google Docs yang dapat dibaca. Pastikan link dapat diakses publik.',
       );
     }
 
