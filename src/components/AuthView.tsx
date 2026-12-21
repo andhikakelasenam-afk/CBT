@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, AlertCircle, CheckCircle2, Lock, User } from 'lucide-react';
+import { ArrowLeft, AlertCircle, CheckCircle2, Eye, EyeOff, Lock, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const HERO_IMG = '/src/assets/images/hero_cbt_students_1797811400713.jpg';
@@ -15,6 +15,7 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -153,15 +154,25 @@ export function AuthView({ onBack, onSuccess, onOpenAudit }: AuthViewProps) {
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A8797]" />
                   <input
                     id="auth-password"
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     required
                     minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan kata sandi"
-                    className="w-full rounded-xl border border-[#E5EBF0] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
+                    className="w-full rounded-xl border border-[#E5EBF0] bg-white pl-10 pr-11 py-2.5 text-sm text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                    aria-pressed={showPassword}
+                    title={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#7A8797] hover:text-[#1D2939] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
             )}
