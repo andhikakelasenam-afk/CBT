@@ -7,6 +7,7 @@ import type { NavSectionId } from './types/cbt';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ShellLayout } from './components/ShellLayout';
 import { AuthView } from './components/AuthView';
+import { PasswordRecoveryView } from './components/PasswordRecoveryView';
 import { DashboardOverview } from './components/DashboardOverview';
 import { MaterialsModule } from './components/MaterialsModule';
 import { QuestionBankModule } from './components/QuestionBankModule';
@@ -18,7 +19,7 @@ import { UsersAndClassesModule } from './components/UsersAndClassesModule';
 import { AuditStatusModule } from './components/AuditStatusModule';
 
 function CbtWorkspace() {
-  const { profile, authLoading, supabaseReady, signOut } = useAuth();
+  const { profile, authLoading, supabaseReady, signOut, passwordRecovery } = useAuth();
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
   const [showLogin, setShowLogin] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -48,6 +49,8 @@ function CbtWorkspace() {
       />
     );
   }
+
+  if (passwordRecovery) return <PasswordRecoveryView />;
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'guru';
   const isAdmin = profile?.role === 'admin';
