@@ -175,10 +175,11 @@ export async function saveManualGradeViaServer(input: {
 }
 
 export async function adminCreateUser(input: {
-  email: string;
-  password: string;
   fullName: string;
   role: 'admin' | 'guru' | 'siswa';
+  email?: string;
+  username?: string;
+  password?: string;
   nisnNip?: string | null;
   classId?: string | null;
 }) {
