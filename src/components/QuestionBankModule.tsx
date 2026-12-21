@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  CloudUpload,
+  FileUp,
   ImagePlus,
+  Link2,
   Plus,
   Sparkles,
   Trash2,
@@ -19,7 +22,12 @@ import type {
   QuestionType,
   SubjectItem,
 } from '../types/cbt';
-import { generateQuestionsViaServer, type GeneratedQuestionDraft } from '../lib/api';
+import {
+  generateQuestionsViaServer,
+  importQuestionsViaServer,
+  type GeneratedQuestionDraft,
+  type ImportedQuestionDraft,
+} from '../lib/api';
 import { STORAGE_BUCKET, supabase } from '../lib/supabase';
 import { DIFFICULTY_LABELS, isSafeMediaUrl, QUESTION_TYPE_LABELS } from '../lib/utils';
 
@@ -96,6 +104,16 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
   const [aiDrafts, setAiDrafts] = useState<GeneratedQuestionDraft[]>([]);
   const [aiSavingAll, setAiSavingAll] = useState(false);
 
+  // Import existing question papers from a local PDF or shared Google Drive PDF.
+  const [importOpen, setImportOpen] = useState(false);
+  const [importMode, setImportMode] = useState<'file' | 'drive'>('file');
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importUrl, setImportUrl] = useState('');
+  const [importSubjectId, setImportSubjectId] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [importSaving, setImportSaving] = useState(false);
+  const [importDrafts, setImportDrafts] = useState<Array<ImportedQuestionDraft & { included: boolean }>>([]);
+
   const loadData = useCallback(async () => {
     if (!supabase) return;
     setLoading(true);
@@ -119,12 +137,13 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
       setMaterials((mRes.data || []) as MaterialItem[]);
       if (!subjectId && subjList.length > 0) setSubjectId(subjList[0].id);
       if (!aiSubjectId && subjList.length > 0) setAiSubjectId(subjList[0].id);
+      if (!importSubjectId && subjList.length > 0) setImportSubjectId(subjList[0].id);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat bank soal.');
     } finally {
       setLoading(false);
     }
-  }, [subjectId, aiSubjectId]);
+  }, [subjectId, aiSubjectId, importSubjectId]);
 
   useEffect(() => {
     void loadData();
@@ -337,6 +356,161 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan draft soal AI.');
     } finally {
       setAiSavingAll(false);
+    }
+  };
+
+  const handleImportQuestionPaper = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+
+    const selectedSubject = subjects.find((subject) => subject.id === importSubjectId);
+    if (!selectedSubject) {
+      setErrorMsg('Pilih mata pelajaran untuk soal yang akan diimpor.');
+      return;
+    }
+    if (importMode === 'file' && !importFile) {
+      setErrorMsg('Pilih file PDF dari komputer terlebih dahulu.');
+      return;
+    }
+    if (importMode === 'drive' && !importUrl.trim()) {
+      setErrorMsg('Masukkan tautan Google Drive terlebih dahulu.');
+      return;
+    }
+
+    if (importFile && importFile.size > 8 * 1024 * 1024) {
+      setErrorMsg('Ukuran PDF maksimal 8 MB.');
+      return;
+    }
+    if (importFile && importFile.type !== 'application/pdf') {
+      setErrorMsg('Untuk impor soal, gunakan file PDF. Dokumen Word/Google Docs dapat disimpan sebagai PDF terlebih dahulu.');
+      return;
+    }
+
+    setImportBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    let temporaryPath: string | null = null;
+
+    try {
+      let source: { storagePath?: string; sourceUrl?: string; fileName: string };
+      if (importMode === 'file' && importFile) {
+        const safeName = importFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        temporaryPath = `question-imports/${profile.id}/${Date.now()}_${safeName}`;
+        const { error: uploadError } = await supabase.storage.from(STORAGE_BUCKET).upload(
+          temporaryPath,
+          importFile,
+          { contentType: 'application/pdf', upsert: false },
+        );
+        if (uploadError) throw new Error('Gagal mengunggah PDF sementara: ' + uploadError.message);
+        source = { storagePath: temporaryPath, fileName: importFile.name };
+      } else {
+        source = { sourceUrl: importUrl.trim(), fileName: 'soal-google-drive.pdf' };
+      }
+
+      const result = await importQuestionsViaServer({
+        ...source,
+        subjectName: selectedSubject.name,
+      });
+      setImportDrafts(result.questions.map((question) => ({ ...question, included: true })));
+      setImportFile(null);
+      setSuccessMsg(
+        result.warning
+          ? `${result.questionCount} soal berhasil dibaca. ${result.warning}`
+          : `${result.questionCount} soal berhasil dibaca dari ${result.pageCount} halaman. Periksa draf sebelum menyimpannya.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membaca soal dari PDF.');
+    } finally {
+      if (temporaryPath && supabase) {
+        const { error: cleanupError } = await supabase.storage.from(STORAGE_BUCKET).remove([temporaryPath]);
+        if (cleanupError) {
+          setErrorMsg((prev) => [prev, 'File PDF sementara belum berhasil dibersihkan dari penyimpanan.'].filter(Boolean).join(' '));
+        }
+      }
+      setImportBusy(false);
+    }
+  };
+
+  const updateImportedDraft = (
+    index: number,
+    patch: Partial<ImportedQuestionDraft & { included: boolean }>,
+  ) => {
+    setImportDrafts((previous) =>
+      previous.map((draft, currentIndex) =>
+        currentIndex === index ? { ...draft, ...patch } : draft,
+      ),
+    );
+  };
+
+  const updateImportedOption = (draftIndex: number, optionIndex: number, text: string) => {
+    setImportDrafts((previous) =>
+      previous.map((draft, currentIndex) => {
+        if (currentIndex !== draftIndex || !Array.isArray(draft.options_json)) return draft;
+        const options = [...draft.options_json];
+        options[optionIndex] = { ...options[optionIndex], text };
+        return { ...draft, options_json: options };
+      }),
+    );
+  };
+
+  const handleSaveImportedQuestions = async () => {
+    if (!supabase) return;
+    const selectedDrafts = importDrafts.filter((draft) => draft.included && draft.stem.trim());
+    if (selectedDrafts.length === 0 || !importSubjectId) {
+      setErrorMsg('Pilih minimal satu soal yang akan disimpan.');
+      return;
+    }
+
+    setImportSaving(true);
+    setErrorMsg(null);
+    const createdIds: string[] = [];
+    try {
+      for (const draft of selectedDrafts) {
+        const { data: question, error: questionError } = await supabase
+          .from('questions')
+          .insert({
+            subject_id: importSubjectId,
+            material_id: null,
+            question_type: draft.question_type,
+            difficulty: draft.difficulty,
+            topic: draft.topic,
+            stem: draft.stem.trim(),
+            image_url: draft.image_url,
+            image_alt: draft.image_alt,
+            options_json: draft.options_json,
+            points: draft.points,
+            source: 'imported',
+            created_by: profile.id,
+          })
+          .select('id')
+          .single();
+
+        if (questionError || !question) {
+          throw questionError || new Error('Gagal menyimpan salah satu butir soal.');
+        }
+        createdIds.push(question.id);
+
+        const { error: keyError } = await supabase.from('question_answer_keys').insert({
+          question_id: question.id,
+          answer_key_json: draft.answer_key_json,
+          rubric: draft.rubric,
+          explanation: draft.explanation,
+        });
+        if (keyError) throw keyError;
+      }
+
+      setSuccessMsg(`${selectedDrafts.length} soal berhasil disimpan ke Bank Soal.`);
+      setImportDrafts([]);
+      setImportUrl('');
+      setImportOpen(false);
+      await loadData();
+    } catch (err) {
+      if (createdIds.length > 0) {
+        await supabase.from('questions').delete().in('id', createdIds);
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan soal hasil impor.');
+    } finally {
+      setImportSaving(false);
     }
   };
 
