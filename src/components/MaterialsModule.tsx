@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
-  BookOpen,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -50,7 +49,7 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
       if (sRes.error) throw sRes.error;
       if (cRes.error) throw cRes.error;
 
-      const subjList = (sRes.data || []) as MaterialItem[] extends never ? never : SubjectItem[];
+      const subjList = (sRes.data || []) as SubjectItem[];
       setMaterials((mRes.data || []) as MaterialItem[]);
       setSubjects(subjList);
       setClasses((cRes.data || []) as ClassItem[]);
