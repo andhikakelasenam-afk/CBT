@@ -173,20 +173,7 @@ BEGIN
         v_is_correct := false;
         v_awarded := 0;
       END IF;
-    ELSIF v_row.question_type = 'isian_singkat' THEN
-      v_user_val := trim(COALESCE(v_row.answer_json ->> 'text', ''));
-      IF COALESCE((v_row.answer_key_json ->> 'case_sensitive')::BOOLEAN, false) THEN
-        v_is_correct := EXISTS (
-          SELECT 1 FROM jsonb_array_elements_text(COALESCE(v_row.answer_key_json -> 'accepted', '[]'::jsonb)) a
-          WHERE trim(a) = v_user_val AND v_user_val <> ''
-        );
-      ELSE
-        v_is_correct := EXISTS (
-          SELECT 1 FROM jsonb_array_elements_text(COALESCE(v_row.answer_key_json -> 'accepted', '[]'::jsonb)) a
-          WHERE lower(trim(a)) = lower(v_user_val) AND v_user_val <> ''
-        );
-      END IF;
-      v_awarded := CASE WHEN v_is_correct THEN v_row.max_points ELSE 0 END;
+
     END IF;
 
     UPDATE public.exam_answers
