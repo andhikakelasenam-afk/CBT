@@ -14,6 +14,10 @@ interface AuthContextValue {
   refreshHealth: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
+  passwordRecovery: boolean;
+  finishPasswordRecovery: () => void;
   signUpStudent: (email: string, password: string, fullName: string) => Promise<string>;
   signOut: () => Promise<void>;
 }
@@ -26,6 +30,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseClientConfigured);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -74,6 +79,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then(async ({ data }) => {
         if (!mounted) return;
         setSession(data.session);
+        if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+          setPasswordRecovery(true);
+        }
         if (data.session?.user?.id) {
           await loadProfile(data.session.user.id);
         }
@@ -82,7 +90,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (mounted) setAuthLoading(false);
       });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
       setSession(nextSession);
       if (nextSession?.user?.id) {
         void loadProfile(nextSession.user.id);
@@ -129,6 +138,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return 'Akun siswa berhasil dibuat dan langsung aktif.';
   }, []);
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    });
+    if (error) throw new Error(error.message);
+  }, []);
+
+  const updatePassword = useCallback(async (password: string) => {
+    if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw new Error(error.message);
+  }, []);
+
+  const finishPasswordRecovery = useCallback(() => {
+    setPasswordRecovery(false);
+  }, []);
+
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -148,6 +175,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshHealth,
         refreshProfile,
         signIn,
+        requestPasswordReset,
+        updatePassword,
+        passwordRecovery,
+        finishPasswordRecovery,
         signUpStudent,
         signOut,
       }}
