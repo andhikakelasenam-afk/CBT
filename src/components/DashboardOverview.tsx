@@ -7,7 +7,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight, BookOpen, GraduationCap, Users } from 'lucide-react';
+import { ArrowRight, BarChart3, BookOpen, ClipboardCheck, FileCheck2, FileText, GraduationCap, Users } from 'lucide-react';
 import type { NavSectionId, Profile, SubjectItem } from '../types/cbt';
 import { supabase } from '../lib/supabase';
 
@@ -183,7 +183,7 @@ export function DashboardOverview({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="hidden flex-wrap items-end justify-between gap-3 sm:flex">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1D2939]">
             Ringkasan Analitik CBT
@@ -214,14 +214,14 @@ export function DashboardOverview({
       )}
 
       {/* Hero Banner matching reference teal banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-[#4FB3A2] text-white">
+      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#1713C7] via-[#241BCE] to-[#4439E8] text-white shadow-[0_18px_40px_rgba(23,19,199,0.18)] lg:rounded-3xl lg:bg-[#4FB3A2] lg:bg-none lg:shadow-none">
         <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
           <div className="md:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between relative z-10">
             <div>
               <h2 className="text-2xl sm:text-3xl lg:text-[34px] font-bold leading-tight text-balance">
                 Belajar & Ujian Lebih Terarah di Kelas 6 SD
               </h2>
-              <p className="mt-2.5 text-sm text-white/90 max-w-lg leading-relaxed">
+              <p className="mt-2.5 hidden max-w-lg text-sm leading-relaxed text-white/90 sm:block">
                 Kelola materi PDF, buat soal manual maupun dengan AI Gemini, jalankan ujian bertimer otomatis, dan pantau hasil belajar secara transparan.
               </p>
             </div>
@@ -253,7 +253,7 @@ export function DashboardOverview({
             </div>
           </div>
 
-          <div className="md:col-span-5 relative min-h-[200px] md:min-h-[240px]">
+          <div className="hidden md:col-span-5 md:relative md:block md:min-h-[240px]">
             <img
               src={HERO_IMG}
               alt="Ilustrasi siswa Kelas 6 SD membawa buku dan tablet"
@@ -263,6 +263,55 @@ export function DashboardOverview({
           </div>
         </div>
       </section>
+
+      {/* Quick action cards: compact two-column layout on phones */}
+      {profile && profile.role !== 'siswa' && (
+        <section className="space-y-3 lg:hidden">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-[#1D2939]">Menu Utama</h3>
+            <span className="text-[11px] font-medium text-[#7A8797]">Akses cepat</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {(
+              [
+                { id: 'materials', title: 'Materi PDF', caption: 'Bahan belajar kelas', icon: FileText, iconBg: 'bg-[#E9ECFF]', iconColor: 'text-[#362BCB]' },
+                { id: 'questions', title: 'Bank Soal', caption: 'Kelola kumpulan soal', icon: BookOpen, iconBg: 'bg-[#FFF0D9]', iconColor: 'text-[#BC7718]' },
+                { id: 'exams', title: 'Paket Ujian', caption: 'Atur jadwal dan token', icon: ClipboardCheck, iconBg: 'bg-[#E2F7F2]', iconColor: 'text-[#238776]' },
+                { id: 'grading', title: 'Koreksi', caption: 'Periksa jawaban siswa', icon: FileCheck2, iconBg: 'bg-[#FFE9E5]', iconColor: 'text-[#E35D47]' },
+                { id: 'reports', title: 'Laporan', caption: 'Pantau hasil ujian', icon: BarChart3, iconBg: 'bg-[#E8F0FF]', iconColor: 'text-[#3466B9]' },
+                ...(profile.role === 'admin'
+                  ? [{ id: 'users' as const, title: 'Pengguna', caption: 'Atur akun dan kelas', icon: Users, iconBg: 'bg-[#F5EAFE]', iconColor: 'text-[#8D54BB]' }]
+                  : []),
+              ] as Array<{
+                id: NavSectionId;
+                title: string;
+                caption: string;
+                icon: React.ComponentType<{ className?: string }>;
+                iconBg: string;
+                iconColor: string;
+              }>
+            ).map((action) => {
+              const Icon = action.icon;
+              return (
+                <button
+                  key={action.id}
+                  type="button"
+                  onClick={() => onNavigate(action.id)}
+                  className="flex min-h-[124px] flex-col items-start justify-between rounded-[22px] border border-[#EDF0F5] bg-white p-4 text-left shadow-[0_8px_24px_rgba(26,36,88,0.06)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_28px_rgba(26,36,88,0.1)]"
+                >
+                  <span className={`flex h-10 w-10 items-center justify-center rounded-2xl ${action.iconBg} ${action.iconColor}`}>
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <span className="mt-3">
+                    <span className="block text-sm font-bold text-[#1D2939]">{action.title}</span>
+                    <span className="mt-0.5 block text-[10px] leading-snug text-[#7A8797]">{action.caption}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Bottom 3-column grid faithfully adapted from reference */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
