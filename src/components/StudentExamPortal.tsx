@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -367,33 +368,45 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
             )}
 
             {q?.question_type === 'pg_kompleks' && Array.isArray(q.options_json) && (
-              <div className="space-y-2.5">
-                <p className="text-xs text-[#5B6778]">Pilih lebih dari satu jawaban yang benar:</p>
-                {(q.options_json as ChoiceOption[]).map((opt) => {
-                  const curVals = current.answer_json?.values || [];
-                  const selected = curVals.includes(opt.id);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        const nextVals = selected
-                          ? curVals.filter((x) => x !== opt.id)
-                          : [...curVals, opt.id];
-                        updateCurrentAnswer(current, { values: nextVals });
-                      }}
-                      className={`w-full flex items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left text-sm transition-colors cursor-pointer ${
-                        selected
-                          ? 'border-[#4FB3A2] bg-[#EAF6F4] text-[#1D2939] font-semibold'
-                          : 'border-[#E5EBF0] bg-white hover:bg-[#F8FAFC]'
-                      }`}
-                    >
-                      <input type="checkbox" checked={selected} readOnly className="pointer-events-none" />
-                      <span className="font-bold text-xs">{opt.id}.</span>
-                      <span>{opt.text}</span>
-                    </button>
-                  );
-                })}
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[#475467]">Pilih semua jawaban yang benar:</p>
+                <div className="space-y-1.5">
+                  {(q.options_json as ChoiceOption[]).map((opt) => {
+                    const curVals = current.answer_json?.values || [];
+                    const selected = curVals.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          const nextVals = selected
+                            ? curVals.filter((x) => x !== opt.id)
+                            : [...curVals, opt.id];
+                          updateCurrentAnswer(current, { values: nextVals });
+                        }}
+                        className={`w-full flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1D2939]'
+                            : 'border-[#CBD5E1] bg-white text-[#1D2939] hover:border-[#94A3B8] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${
+                            selected
+                              ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                              : 'border-[#94A3B8] bg-white'
+                          }`}
+                        >
+                          {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+                        </span>
+                        <span className="w-5 shrink-0 text-xs font-semibold text-[#475467]">{opt.id}.</span>
+                        <span className="min-w-0">{opt.text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
