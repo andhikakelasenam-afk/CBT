@@ -189,6 +189,13 @@ export async function adminCreateUser(input: {
   });
 }
 
+export async function adminResetStudentPassword(userId: string): Promise<{ message: string }> {
+  return apiFetch('/api/admin-users', {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'reset_student_password', userId }),
+  });
+}
+
 export async function adminUpdateUser(input: {
   userId: string;
   fullName?: string;
