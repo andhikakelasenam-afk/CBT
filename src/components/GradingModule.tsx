@@ -5,10 +5,12 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Undo2,
 } from 'lucide-react';
 import type { ExamAnswerItem, ExamAttemptItem, Profile } from '../types/cbt';
 import {
+  adminDeleteExamAttemptReset,
   adminListPendingExamResets,
   adminResetExamAttempt,
   adminUndoExamAttemptReset,
@@ -42,6 +44,10 @@ export function GradingModule({ profile }: GradingModuleProps) {
   const [resetBusy, setResetBusy] = useState(false);
   const [undoTarget, setUndoTarget] = useState<AdminPendingExamReset | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AdminPendingExamReset | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [clockNow, setClockNow] = useState(() => Date.now());
 
   const loadQueue = useCallback(async () => {
     if (!supabase) return;
@@ -82,6 +88,14 @@ export function GradingModule({ profile }: GradingModuleProps) {
   useEffect(() => {
     if (isAdmin) void loadPendingResets();
   }, [isAdmin, loadPendingResets]);
+
+  // Refresh the local clock while reset backups are visible so Hapus appears
+  // automatically once the one-minute grace period has elapsed.
+  useEffect(() => {
+    if (!isAdmin || pendingResets.length === 0) return;
+    const intervalId = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, [isAdmin, pendingResets.length]);
 
   const openAttempt = async (att: ExamAttemptItem) => {
     if (!supabase) return;
@@ -200,6 +214,32 @@ export function GradingModule({ profile }: GradingModuleProps) {
     }
   };
 
+  const handleDeleteExamReset = async () => {
+    if (!deleteTarget || deleteConfirmText.trim().toUpperCase() !== 'HAPUS') return;
+    const resetTime = Date.parse(deleteTarget.reset_at);
+    if (!Number.isFinite(resetTime) || Date.now() < resetTime + 60_000) {
+      setErrorMsg('Cadangan reset baru dapat dihapus setelah 1 menit.');
+      setClockNow(Date.now());
+      return;
+    }
+
+    setDeleteBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const response = await adminDeleteExamAttemptReset(deleteTarget.reset_id);
+      setSuccessMsg(response.result.message);
+      setDeleteTarget(null);
+      setDeleteConfirmText('');
+      await loadPendingResets();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus cadangan Undo.');
+      await loadPendingResets();
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -228,7 +268,7 @@ export function GradingModule({ profile }: GradingModuleProps) {
             <div>
               <h2 className="text-sm font-bold text-[#1D2939]">Reset Ujian dan Undo</h2>
               <p className="mt-1 text-xs text-[#667085]">
-                Cadangan reset tetap tersedia setelah halaman dimuat ulang, selama siswa belum mulai mengerjakan kembali.
+                Undo tersedia sampai Admin menghapus cadangan. Tombol Hapus muncul setelah 1 menit sejak reset.
               </p>
             </div>
             <span className="rounded-full bg-[#FFF4E5] px-2.5 py-1 text-[11px] font-semibold text-[#9A5B00]">
@@ -247,21 +287,38 @@ export function GradingModule({ profile }: GradingModuleProps) {
                     <p className="text-xs text-[#667085]">{reset.exam_title}</p>
                     <p className="mt-0.5 text-[11px] text-[#98A2B3]">{formatDateTimeId(reset.reset_at)}</p>
                   </div>
-                  {reset.undo_available ? (
-                    <button
-                      type="button"
-                      onClick={() => setUndoTarget(reset)}
-                      disabled={undoBusy}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#F8FAFC] disabled:opacity-50"
-                    >
-                      <Undo2 className="h-3.5 w-3.5" />
-                      Undo
-                    </button>
-                  ) : (
-                    <span className="max-w-[190px] text-right text-[11px] text-[#9A6700]">
-                      Undo tidak tersedia karena aktivitas ujian sudah berubah.
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {reset.undo_available ? (
+                      <button
+                        type="button"
+                        onClick={() => setUndoTarget(reset)}
+                        disabled={undoBusy || deleteBusy}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#F8FAFC] disabled:opacity-50"
+                      >
+                        <Undo2 className="h-3.5 w-3.5" />
+                        Undo
+                      </button>
+                    ) : (
+                      <span className="max-w-[190px] text-right text-[11px] text-[#9A6700]">
+                        Undo tidak tersedia karena aktivitas ujian sudah berubah.
+                      </span>
+                    )}
+                    {Number.isFinite(Date.parse(reset.reset_at)) &&
+                      clockNow >= Date.parse(reset.reset_at) + 60_000 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteTarget(reset);
+                            setDeleteConfirmText('');
+                          }}
+                          disabled={deleteBusy || undoBusy}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#F2C7C2] px-3 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FFF5F3] disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hapus
+                        </button>
+                      )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -556,6 +613,75 @@ export function GradingModule({ profile }: GradingModuleProps) {
               >
                 <Undo2 className="h-3.5 w-3.5" />
                 {undoBusy ? 'Memulihkan...' : 'Ya, Pulihkan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#101828]/55 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-reset-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-[#FFF0ED] p-2 text-[#B42318]">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 id="delete-reset-title" className="text-base font-bold text-[#1D2939]">
+                  Hapus Cadangan Undo?
+                </h2>
+                <p className="mt-1 text-xs text-[#667085]">
+                  {deleteTarget.student_name} · {deleteTarget.exam_title}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#F2C7C2] bg-[#FFF8F6] p-4 space-y-2 text-xs text-[#7A271A]">
+              <p className="font-semibold">Cadangan sebelum reset akan dihapus permanen.</p>
+              <p>
+                Jawaban lama, nilai, dan catatan koreksi yang disimpan untuk Undo tidak dapat dipulihkan lagi. Data ujian yang sedang berlangsung tidak akan diubah.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="delete-reset-confirm-text" className="block text-xs font-semibold text-[#344054]">
+                Ketik HAPUS untuk mengonfirmasi
+              </label>
+              <input
+                id="delete-reset-confirm-text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                autoComplete="off"
+                placeholder="HAPUS"
+                className="mt-1.5 w-full rounded-xl border border-[#CBD5E1] px-3 py-2.5 text-sm outline-none focus:border-[#D92D20] focus:ring-2 focus:ring-[#FEE4E2]"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmText('');
+                }}
+                disabled={deleteBusy}
+                className="rounded-xl border border-[#D0D5DD] px-4 py-2 text-xs font-semibold text-[#344054] hover:bg-[#F9FAFB]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteExamReset()}
+                disabled={deleteBusy || deleteConfirmText.trim().toUpperCase() !== 'HAPUS'}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#B42318] px-4 py-2 text-xs font-semibold text-white hover:bg-[#912018] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleteBusy ? 'Menghapus...' : 'Ya, Hapus Permanen'}
               </button>
             </div>
           </div>
