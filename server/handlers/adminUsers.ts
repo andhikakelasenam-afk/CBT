@@ -2,14 +2,30 @@ import { z } from 'zod';
 import { readJsonBody, sendJson, setSecurityHeaders, type ApiRequest, type ApiResponse } from '../lib/http.js';
 import { createAdminSupabaseClient, HttpAuthError, requireAuth } from '../lib/supabase.js';
 
-const CreateUserSchema = z.object({
+const StudentCreateUserSchema = z.object({
+  role: z.literal('siswa'),
+  username: z.string().trim().toLowerCase().regex(
+    /^[a-z0-9][a-z0-9._-]{2,31}$/,
+    'Kode siswa harus 3–32 karakter dan hanya berisi huruf, angka, titik, garis bawah, atau tanda hubung.',
+  ),
+  nisnNip: z.string().trim().regex(/^\d{10}$/, 'NISN harus terdiri dari tepat 10 angka.'),
+  fullName: z.string().trim().min(2).max(120),
+  classId: z.string().uuid().optional().nullable(),
+});
+
+const StaffCreateUserSchema = z.object({
+  role: z.enum(['admin', 'guru']),
   email: z.string().trim().email(),
   password: z.string().min(8, 'Kata sandi minimal 8 karakter.').max(100),
   fullName: z.string().trim().min(2).max(120),
-  role: z.enum(['admin', 'guru', 'siswa']),
   nisnNip: z.string().trim().max(40).optional().nullable(),
   classId: z.string().uuid().optional().nullable(),
 });
+
+const CreateUserSchema = z.discriminatedUnion('role', [
+  StudentCreateUserSchema,
+  StaffCreateUserSchema,
+]);
 
 const UpdateUserSchema = z.object({
   userId: z.string().uuid(),
@@ -19,6 +35,8 @@ const UpdateUserSchema = z.object({
   classId: z.string().uuid().optional().nullable(),
   isActive: z.boolean().optional(),
 });
+
+const STUDENT_AUTH_DOMAIN = 'siswa.cbt.invalid';
 
 export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
   setSecurityHeaders(req, res);
@@ -33,7 +51,7 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
     if (req.method === 'GET') {
       const { data, error } = await auth.userClient
         .from('profiles')
-        .select('id, email, full_name, role, nisn_nip, class_id, is_active, created_at')
+        .select('id, email, username, full_name, role, nisn_nip, class_id, is_active, must_change_password, created_at')
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -66,7 +84,14 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
         return;
       }
 
-      const { email, password, fullName, role, nisnNip, classId } = parsed.data;
+      const { fullName, role, nisnNip, classId } = parsed.data;
+      const isStudent = role === 'siswa';
+      const username = isStudent ? parsed.data.username : null;
+      // Supabase Auth requires an email or phone for password login.
+      // Student aliases use a reserved, non-deliverable domain and are never shown in the UI.
+      const email = isStudent ? `${username}@${STUDENT_AUTH_DOMAIN}` : parsed.data.email;
+      const password = isStudent ? nisnNip : parsed.data.password;
+
       const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
         email,
         password,
@@ -75,7 +100,12 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
       });
 
       if (createErr || !created.user) {
-        sendJson(res, 400, { error: createErr?.message || 'Gagal membuat akun di Supabase Auth.' });
+        const message = createErr?.message || '';
+        sendJson(res, 400, {
+          error: /already|registered|duplicate/i.test(message)
+            ? isStudent ? 'Kode siswa sudah digunakan. Gunakan kode yang berbeda.' : 'Email sudah terdaftar.'
+            : 'Gagal membuat akun di Supabase Auth. Periksa data akun dan konfigurasi Supabase.',
+        });
         return;
       }
 
@@ -84,20 +114,24 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
         .upsert(
           {
             id: created.user.id,
-            email,
+            email: isStudent ? null : email,
+            username,
             full_name: fullName,
             role,
             nisn_nip: nisnNip || null,
             class_id: classId || null,
             is_active: true,
+            must_change_password: isStudent,
           },
           { onConflict: 'id' },
         )
-        .select('id, email, full_name, role, nisn_nip, class_id, is_active, created_at')
+        .select('id, email, username, full_name, role, nisn_nip, class_id, is_active, must_change_password, created_at')
         .single();
 
       if (profErr) {
-        sendJson(res, 500, { error: 'Akun Auth terbuat, tetapi gagal menyimpan profil role.' });
+        // Avoid leaving an Auth user without a matching profile.
+        await adminClient.auth.admin.deleteUser(created.user.id);
+        sendJson(res, 500, { error: 'Gagal menyimpan profil akun. Akun Auth yang baru dibuat telah dibatalkan.' });
         return;
       }
 
@@ -106,7 +140,7 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
         action: 'create_user',
         entity_type: 'profile',
         entity_id: created.user.id,
-        details_json: { role, email },
+        details_json: isStudent ? { role, username } : { role, email },
       });
 
       sendJson(res, 201, { user: profile });
@@ -139,7 +173,7 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
         .from('profiles')
         .update(updates)
         .eq('id', userId)
-        .select('id, email, full_name, role, nisn_nip, class_id, is_active, created_at')
+        .select('id, email, username, full_name, role, nisn_nip, class_id, is_active, must_change_password, created_at')
         .single();
 
       if (updateErr) {
