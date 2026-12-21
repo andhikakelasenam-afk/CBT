@@ -32,6 +32,22 @@ const ResetStudentPasswordSchema = z.object({
   userId: z.string().uuid(),
 }).strict();
 
+const DeleteStudentSchema = z.object({
+  action: z.literal('delete_student'),
+  userId: z.string().uuid(),
+  confirmation: z.literal('HAPUS'),
+}).strict();
+
+const DeleteAllStudentsSchema = z.object({
+  action: z.literal('delete_all_students'),
+  confirmation: z.literal('HAPUS SEMUA SISWA'),
+}).strict();
+
+const DeleteUsersSchema = z.discriminatedUnion('action', [
+  DeleteStudentSchema,
+  DeleteAllStudentsSchema,
+]);
+
 const UpdateUserSchema = z.object({
   userId: z.string().uuid(),
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -154,6 +170,153 @@ export async function handleAdminUsers(req: ApiRequest, res: ApiResponse) {
       });
 
       sendJson(res, 201, { user: profile });
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      const rawBody = await readJsonBody(req);
+      const parsed = DeleteUsersSchema.safeParse(rawBody);
+      if (!parsed.success) {
+        sendJson(res, 400, { error: 'Konfirmasi penghapusan tidak valid.' });
+        return;
+      }
+
+      let adminClient;
+      try {
+        adminClient = createAdminSupabaseClient();
+      } catch {
+        sendJson(res, 503, {
+          error: 'Layanan Admin Supabase belum dikonfigurasi di server. Hubungi pengelola aplikasi.',
+        });
+        return;
+      }
+
+      if (parsed.data.action === 'delete_student') {
+        const { userId } = parsed.data;
+        if (userId === auth.userId) {
+          sendJson(res, 400, { error: 'Akun Admin yang sedang digunakan tidak dapat dihapus.' });
+          return;
+        }
+
+        const { data: student, error: studentError } = await adminClient
+          .from('profiles')
+          .select('id, full_name, username, role')
+          .eq('id', userId)
+          .maybeSingle();
+
+        if (studentError || !student) {
+          sendJson(res, 404, { error: 'Akun siswa tidak ditemukan.' });
+          return;
+        }
+        if (student.role !== 'siswa') {
+          sendJson(res, 400, { error: 'Penghapusan melalui fitur ini hanya berlaku untuk akun siswa.' });
+          return;
+        }
+
+        const { count: attemptCount } = await adminClient
+          .from('exam_attempts')
+          .select('id', { count: 'exact', head: true })
+          .eq('student_id', userId);
+
+        const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
+        if (deleteError) {
+          console.error('Admin failed to delete student Auth user:', {
+            userId,
+            code: deleteError.code,
+          });
+          sendJson(res, 500, {
+            error: `Akun ${student.full_name} gagal dihapus. Pastikan akun tidak memiliki file yang dimiliki di Supabase Storage, lalu coba kembali.`,
+          });
+          return;
+        }
+
+        const { error: auditError } = await auth.userClient.from('audit_logs').insert({
+          actor_id: auth.userId,
+          action: 'admin_delete_student',
+          entity_type: 'profile',
+          entity_id: userId,
+          details_json: {
+            full_name: student.full_name,
+            username: student.username,
+            deleted_exam_attempts: attemptCount || 0,
+          },
+        });
+        if (auditError) {
+          console.error('Student was deleted but audit log could not be written:', auditError.code);
+        }
+
+        sendJson(res, 200, {
+          deleted: true,
+          deletedAttempts: attemptCount || 0,
+          auditLogged: !auditError,
+          message: 'Akun siswa beserta riwayat ujian dan jawabannya berhasil dihapus permanen.',
+        });
+        return;
+      }
+
+      const { data: students, error: studentsError } = await adminClient
+        .from('profiles')
+        .select('id, full_name, username')
+        .eq('role', 'siswa')
+        .order('created_at', { ascending: true });
+
+      if (studentsError) {
+        sendJson(res, 500, { error: 'Daftar siswa gagal dimuat. Tidak ada akun yang dihapus.' });
+        return;
+      }
+
+      const deletedStudents: Array<{ id: string; fullName: string }> = [];
+      const failures: Array<{ fullName: string; reason: string }> = [];
+
+      // Process small batches to avoid overwhelming Supabase Auth.
+      for (let index = 0; index < (students || []).length; index += 10) {
+        const batch = (students || []).slice(index, index + 10);
+        const results = await Promise.all(batch.map(async (student) => {
+          if (student.id === auth.userId) {
+            return { student, error: 'Akun Admin yang sedang digunakan dilindungi.' };
+          }
+          const { error } = await adminClient.auth.admin.deleteUser(student.id);
+          return { student, error: error ? 'Supabase Auth menolak penghapusan akun.' : null };
+        }));
+
+        for (const result of results) {
+          if (result.error) {
+            failures.push({ fullName: result.student.full_name, reason: result.error });
+          } else {
+            deletedStudents.push({ id: result.student.id, fullName: result.student.full_name });
+          }
+        }
+      }
+
+      let auditLogged = true;
+      if (deletedStudents.length > 0) {
+        const { error: auditError } = await auth.userClient.from('audit_logs').insert({
+          actor_id: auth.userId,
+          action: 'admin_delete_all_students',
+          entity_type: 'student_accounts',
+          entity_id: null,
+          details_json: {
+            deleted_count: deletedStudents.length,
+            failed_count: failures.length,
+            deleted_student_ids: deletedStudents.map((student) => student.id),
+          },
+        });
+        auditLogged = !auditError;
+        if (auditError) {
+          console.error('Bulk student deletion completed but audit log could not be written:', auditError.code);
+        }
+      }
+
+      sendJson(res, 200, {
+        deletedCount: deletedStudents.length,
+        failedCount: failures.length,
+        deletedNames: deletedStudents.map((student) => student.fullName),
+        failures,
+        auditLogged,
+        message: failures.length === 0
+          ? 'Semua akun siswa dan riwayat ujiannya berhasil dihapus.'
+          : 'Sebagian akun siswa berhasil dihapus. Periksa daftar akun yang gagal.',
+      });
       return;
     }
 

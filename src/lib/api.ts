@@ -196,6 +196,36 @@ export async function adminResetStudentPassword(userId: string): Promise<{ messa
   });
 }
 
+export interface AdminDeleteStudentResult {
+  deleted: boolean;
+  deletedAttempts: number;
+  auditLogged: boolean;
+  message: string;
+}
+
+export async function adminDeleteStudent(userId: string): Promise<AdminDeleteStudentResult> {
+  return apiFetch<AdminDeleteStudentResult>('/api/admin-users', {
+    method: 'DELETE',
+    body: JSON.stringify({ action: 'delete_student', userId, confirmation: 'HAPUS' }),
+  });
+}
+
+export interface AdminDeleteAllStudentsResult {
+  deletedCount: number;
+  failedCount: number;
+  deletedNames: string[];
+  failures: Array<{ fullName: string; reason: string }>;
+  auditLogged: boolean;
+  message: string;
+}
+
+export async function adminDeleteAllStudents(): Promise<AdminDeleteAllStudentsResult> {
+  return apiFetch<AdminDeleteAllStudentsResult>('/api/admin-users', {
+    method: 'DELETE',
+    body: JSON.stringify({ action: 'delete_all_students', confirmation: 'HAPUS SEMUA SISWA' }),
+  });
+}
+
 export async function adminUpdateUser(input: {
   userId: string;
   fullName?: string;

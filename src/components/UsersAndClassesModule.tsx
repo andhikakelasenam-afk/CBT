@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Plus } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, KeyRound, Plus, Trash2 } from 'lucide-react';
 import type { ClassItem, Profile, UserRole } from '../types/cbt';
-import { adminCreateUser, adminResetStudentPassword, adminUpdateUser } from '../lib/api';
+import { adminCreateUser, adminDeleteAllStudents, adminDeleteStudent, adminResetStudentPassword, adminUpdateUser } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { ROLE_LABELS } from '../lib/utils';
+
+type DeleteDialogState =
+  | { type: 'student'; student: Profile }
+  | { type: 'all' };
 
 export function UsersAndClassesModule() {
   const [users, setUsers] = useState<Profile[]>([]);
@@ -12,6 +16,9 @@ export function UsersAndClassesModule() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
+  const [deleteDialog, setDeleteDialog] = useState<DeleteDialogState | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deletingStudents, setDeletingStudents] = useState(false);
 
   // Create user form
   const [fullName, setFullName] = useState('');
@@ -110,6 +117,49 @@ export function UsersAndClassesModule() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset kata sandi siswa.');
     } finally {
       setResettingUserId(null);
+    }
+  };
+
+  const studentCount = users.filter((user) => user.role === 'siswa').length;
+  const requiredDeletePhrase = deleteDialog?.type === 'all' ? 'HAPUS SEMUA SISWA' : 'HAPUS';
+
+  const handleConfirmDelete = async () => {
+    if (!deleteDialog || deleteConfirmation !== requiredDeletePhrase) return;
+
+    setDeletingStudents(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    let successMessage = '';
+    let failureMessage: string | null = null;
+
+    try {
+      if (deleteDialog.type === 'student') {
+        const result = await adminDeleteStudent(deleteDialog.student.id);
+        successMessage = `Akun ${deleteDialog.student.full_name} dihapus permanen. ${result.deletedAttempts} riwayat ujian beserta jawaban dan nilainya ikut dihapus.`;
+        if (!result.auditLogged) {
+          failureMessage = 'Akun berhasil dihapus, tetapi pencatatan audit gagal disimpan.';
+        }
+      } else {
+        const result = await adminDeleteAllStudents();
+        successMessage = result.deletedCount > 0
+          ? `${result.deletedCount} akun siswa beserta seluruh riwayat ujian, jawaban, nilai, dan cadangan Undo berhasil dihapus.`
+          : 'Tidak ada akun siswa yang perlu dihapus.';
+        if (result.failedCount > 0) {
+          failureMessage = `${result.failedCount} akun gagal dihapus: ${result.failures.map((failure) => failure.fullName).join(', ')}. Silakan coba hapus satu per satu.`;
+        } else if (!result.auditLogged && result.deletedCount > 0) {
+          failureMessage = 'Akun siswa berhasil dihapus, tetapi pencatatan audit gagal disimpan.';
+        }
+      }
+
+      await loadData();
+      setSuccessMsg(successMessage);
+      setErrorMsg(failureMessage);
+      setDeleteDialog(null);
+      setDeleteConfirmation('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus akun siswa.');
+    } finally {
+      setDeletingStudents(false);
     }
   };
 
@@ -259,6 +309,26 @@ export function UsersAndClassesModule() {
         </form>
 
         <div className="lg:col-span-8 overflow-x-auto rounded-3xl bg-white border border-[#E5EBF0]">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#E5EBF0] p-5">
+            <div>
+              <h2 className="text-sm font-bold text-[#1D2939]">Daftar Pengguna</h2>
+              <p className="mt-1 text-[11px] text-[#5B6778]">
+                {studentCount} akun siswa terdaftar. Penghapusan siswa tidak menghapus akun Admin/Guru, bank soal, materi, kelas, atau paket ujian.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmation('');
+                setDeleteDialog({ type: 'all' });
+              }}
+              disabled={studentCount === 0 || deletingStudents}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[#F3B7B0] bg-[#FFF5F3] px-3 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FEE4E2] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Hapus Semua Siswa ({studentCount})
+            </button>
+          </div>
           <table className="w-full text-left border-collapse min-w-[760px]">
             <thead>
               <tr className="border-b border-[#E5EBF0] bg-[#F8FAFC] text-xs font-semibold text-[#5B6778]">
@@ -318,16 +388,31 @@ export function UsersAndClassesModule() {
                     </td>
                     <td className="py-3 px-4">
                       {u.role === 'siswa' ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleResetStudentPassword(u)}
-                          disabled={resettingUserId !== null}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EBF0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#344054] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50"
-                          aria-label={`Reset password siswa ${u.full_name}`}
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          {resettingUserId === u.id ? 'Mereset...' : 'Reset Password'}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleResetStudentPassword(u)}
+                            disabled={resettingUserId !== null || deletingStudents}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EBF0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#344054] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-50"
+                            aria-label={`Reset password siswa ${u.full_name}`}
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            {resettingUserId === u.id ? 'Mereset...' : 'Reset Password'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteConfirmation('');
+                              setDeleteDialog({ type: 'student', student: u });
+                            }}
+                            disabled={deletingStudents}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#F3B7B0] bg-[#FFF5F3] px-2.5 py-1.5 text-[11px] font-semibold text-[#B42318] hover:bg-[#FEE4E2] disabled:cursor-not-allowed disabled:opacity-50"
+                            aria-label={`Hapus siswa ${u.full_name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Hapus
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-[#98A2B3]">—</span>
                       )}
@@ -339,6 +424,86 @@ export function UsersAndClassesModule() {
           </table>
         </div>
       </div>
+
+      {deleteDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#101828]/55 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-students-title"
+            className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0ED] text-[#B42318]">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 id="delete-students-title" className="text-base font-bold text-[#1D2939]">
+                  {deleteDialog.type === 'all' ? 'Hapus Semua Siswa?' : 'Hapus Akun Siswa?'}
+                </h2>
+                {deleteDialog.type === 'all' ? (
+                  <div className="mt-2 space-y-2 text-xs leading-relaxed text-[#475467]">
+                    <p>
+                      Tindakan ini akan menghapus permanen <strong>{studentCount} akun siswa</strong>, profil, seluruh riwayat ujian, jawaban, nilai, serta cadangan Undo milik siswa.
+                    </p>
+                    <p>
+                      Akun Admin dan Guru, kelas, bank soal, materi, serta paket ujian tetap tersimpan agar dapat digunakan untuk angkatan berikutnya. Riwayat audit tetap dipertahankan.
+                    </p>
+                    <p className="font-semibold text-[#B42318]">Penghapusan ini tidak dapat dibatalkan.</p>
+                  </div>
+                ) : (
+                  <div className="mt-2 space-y-2 text-xs leading-relaxed text-[#475467]">
+                    <p>
+                      Akun <strong>{deleteDialog.student.full_name}</strong>, profil, riwayat ujian, jawaban, nilai, dan cadangan Undo miliknya akan dihapus permanen.
+                    </p>
+                    <p className="font-semibold text-[#B42318]">Penghapusan ini tidak dapat dibatalkan.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <label htmlFor="delete-students-confirmation" className="mb-2 block text-xs font-semibold text-[#344054]">
+                Ketik <span className="font-mono text-[#B42318]">{requiredDeletePhrase}</span> untuk melanjutkan.
+              </label>
+              <input
+                id="delete-students-confirmation"
+                type="text"
+                value={deleteConfirmation}
+                onChange={(event) => setDeleteConfirmation(event.target.value)}
+                autoComplete="off"
+                placeholder={requiredDeletePhrase}
+                disabled={deletingStudents}
+                className="w-full rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm font-mono focus:border-[#F04438] focus:outline-none focus:ring-2 focus:ring-[#F04438]/15"
+              />
+            </div>
+
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  if (deletingStudents) return;
+                  setDeleteDialog(null);
+                  setDeleteConfirmation('');
+                }}
+                disabled={deletingStudents}
+                className="rounded-xl border border-[#D0D5DD] px-4 py-2.5 text-xs font-semibold text-[#344054] hover:bg-[#F8FAFC] disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deletingStudents || deleteConfirmation !== requiredDeletePhrase}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#B42318] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#912018] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deletingStudents ? 'Menghapus...' : 'Hapus Permanen'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
