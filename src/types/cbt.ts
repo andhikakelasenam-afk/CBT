@@ -93,7 +93,7 @@ export interface QuestionItem {
   image_alt: string | null;
   options_json: QuestionOptionsJson;
   points: number;
-  source: 'manual' | 'ai_gemini';
+  source: 'manual' | 'ai_gemini' | 'imported';
   created_by: string;
   created_at: string;
   subject?: { name: string; code: string; accent_color?: string };
