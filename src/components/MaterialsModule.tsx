@@ -218,7 +218,7 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">
-              Link PDF Online / Google Drive / Google Docs
+              Link Materi Online / PDF / Google Drive / Google Docs
             </label>
             <div className="relative">
               <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A8797]" />
@@ -227,7 +227,7 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
                 required
                 value={sourceUrl}
                 onChange={(e) => setSourceUrl(e.target.value)}
-                placeholder="https://drive.google.com/file/d/..."
+                placeholder="https://alamat-materi-atau-drive..."
                 className="w-full rounded-xl border border-[#E5EBF0] py-3 pl-10 pr-3.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
               />
             </div>
@@ -256,7 +256,7 @@ export function MaterialsModule({ profile }: MaterialsModuleProps) {
 
           <div className="rounded-2xl bg-[#F5F6FF] p-3.5 text-[11px] leading-relaxed text-[#4B4B80]">
             <p className="font-bold">Jenis link yang didukung</p>
-            <p className="mt-1">PDF yang dibagikan dari Google Drive, link PDF publik yang berakhiran .pdf, dan dokumen Google Docs.</p>
+            <p className="mt-1">PDF publik, PDF Google Drive, dokumen Google Docs, atau halaman materi web publik. Halaman yang hanya tampil setelah menjalankan JavaScript mungkin tidak terbaca.</p>
           </div>
         </form>
 
