@@ -208,14 +208,15 @@ export function GradingModule({ profile }: GradingModuleProps) {
       attempt.grade?.final_score !== undefined,
   );
   const publishSubjects = Array.from(
-    new Map(
+    new Map<string, string>(
       completedAttempts.map((attempt) => [
         attempt.exam?.subject?.id || 'none',
         attempt.exam?.subject?.name || 'Umum',
-      ]),
-    ),
-    ([id, name]) => ({ id, name }),
-  ).sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      ] as const),
+    ).entries(),
+  )
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   const filteredPublishAttempts =
     publishSubjectFilter === 'all'
       ? completedAttempts
