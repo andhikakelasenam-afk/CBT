@@ -19,6 +19,7 @@ const GenerateSchema = z.object({
   questionCount: z.number().int().min(1).max(25),
   difficulty: z.enum(['mudah', 'sedang', 'sulit']).default('sedang'),
   questionTypes: z.array(QuestionTypeEnum).min(1).max(6),
+  autoDetectTypes: z.boolean().optional().default(false),
 });
 
 export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse) {
@@ -44,7 +45,7 @@ export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse)
       return;
     }
 
-    const { subjectName, topic, materialText, questionCount, difficulty, questionTypes } = parsed.data;
+    const { subjectName, topic, materialText, questionCount, difficulty, questionTypes, autoDetectTypes } = parsed.data;
     const ai = getGeminiClient();
 
     const promptLines = [
@@ -52,7 +53,9 @@ export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse)
       `Mata Pelajaran: ${subjectName}`,
       `Topik / KD: ${topic}`,
       `Tingkat Kesulitan: ${difficulty}`,
-      `Jenis soal yang diizinkan (distribusikan merata): ${questionTypes.join(', ')}`,
+      autoDetectTypes
+        ? 'Tentukan jenis setiap soal secara otomatis berdasarkan isi materi dan karakteristik kompetensinya. Jenis yang tersedia: pg, pg_kompleks, benar_salah, menjodohkan, isian_singkat, uraian. Gunakan variasi yang wajar dan sesuai materi; tidak wajib memakai semua jenis dan jangan memaksakan jenis yang tidak cocok.'
+        : `Jenis soal yang diizinkan (distribusikan merata): ${questionTypes.join(', ')}`,
       '',
       'Aturan format setiap tipe:',
       '- pg: options memiliki 4 pilihan id "A","B","C","D". correct_choice berisi satu huruf misal "B".',
@@ -61,6 +64,11 @@ export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse)
       '- menjodohkan: match_left berisi 3 item {"id":"L1".."L3","text":"..."}, match_right berisi 3 item {"id":"R1".."R3","text":"..."}, match_pairs berisi array pasangan {"left_id":"L1","right_id":"R2"}.',
       '- isian_singkat: accepted_answers berisi 1-3 variasi jawaban singkat yang benar.',
       '- uraian: rubric berisi panduan penilaian guru dan keywords berisi kata kunci jawaban.',
+      ...(autoDetectTypes ? [
+        '- Pilih jenis berdasarkan konten. Materi konseptual dapat cocok untuk pilihan ganda/benar-salah; istilah, definisi, atau fakta dapat cocok untuk isian; kemampuan menjelaskan, membandingkan, atau memberi alasan dapat cocok untuk uraian; gunakan menjodohkan bila ada pasangan konsep yang jelas.',
+        '- Sebarkan jumlah soal secara seimbang hanya jika materi mendukung; utamakan kualitas dan relevansi, bukan kuota jenis tertentu.',
+        '- question_type wajib diisi untuk tiap butir sesuai jenis yang Anda pilih.',
+      ] : []),
       '',
       materialText.trim().length > 0
         ? `Gunakan acuan materi sumber berikut:\n${materialText.trim().slice(0, 18000)}`
@@ -134,6 +142,7 @@ export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse)
                   keywords: { type: 'array', items: { type: 'string' } },
                   rubric: { type: 'string' },
                   explanation: { type: 'string' },
+                  needs_review: { type: 'boolean' },
                 },
                 required: ['question_type', 'stem', 'points'],
               },
@@ -213,6 +222,7 @@ export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse)
         answer_key_json: answerKeyJson,
         rubric: item.rubric ? String(item.rubric) : null,
         explanation: item.explanation ? String(item.explanation) : null,
+        needs_review: Boolean(item.needs_review),
         source: 'ai_gemini' as const,
       };
     });
