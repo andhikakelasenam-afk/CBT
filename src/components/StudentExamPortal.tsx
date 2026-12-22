@@ -8,6 +8,7 @@ import {
   Clock,
   Flag,
   Send,
+  Save,
 } from 'lucide-react';
 import type {
   ChoiceOption,
@@ -44,6 +45,7 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
+  const [answerSaveStatus, setAnswerSaveStatus] = useState<Record<string, 'pending' | 'saving' | 'saved' | 'offline'>>({});
   const [submitting, setSubmitting] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const autoSubmitTriggered = useRef(false);
@@ -121,6 +123,7 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
     setAnswers(ordered);
     setCurrentIdx(0);
     setSaveState('idle');
+    setAnswerSaveStatus({});
 
     const diffSec = Math.max(
       0,
@@ -218,20 +221,25 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
     async (answerRowId: string, payload: StudentAnswerPayload | null, isFlagged: boolean) => {
       if (!supabase) return;
       setSaveState('saving');
-      const { error } = await supabase
-        .from('exam_answers')
-        .update({
-          answer_json: payload,
-          is_flagged: isFlagged,
-          saved_at: new Date().toISOString(),
-        })
-        .eq('id', answerRowId);
+      setAnswerSaveStatus((prev) => ({ ...prev, [answerRowId]: 'saving' }));
+      try {
+        const { error } = await supabase
+          .from('exam_answers')
+          .update({
+            answer_json: payload,
+            is_flagged: isFlagged,
+            saved_at: new Date().toISOString(),
+          })
+          .eq('id', answerRowId);
 
-      if (error) {
-        setSaveState('offline');
-        setErrorMsg(`Jawaban gagal disimpan sementara: ${error.message}`);
-      } else {
+        if (error) throw error;
         setSaveState('saved');
+        setAnswerSaveStatus((prev) => ({ ...prev, [answerRowId]: 'saved' }));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Periksa koneksi internet Anda.';
+        setSaveState('offline');
+        setAnswerSaveStatus((prev) => ({ ...prev, [answerRowId]: 'offline' }));
+        setErrorMsg(`Jawaban gagal disimpan: ${message}`);
       }
     },
     [],
@@ -247,12 +255,21 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
         row.id === answerRow.id ? { ...row, answer_json: nextPayload, is_flagged: nextFlagged } : row,
       ),
     );
+    setAnswerSaveStatus((prev) => ({ ...prev, [answerRow.id]: 'pending' }));
 
     const prevTimer = saveTimers.current[answerRow.id];
     if (prevTimer) window.clearTimeout(prevTimer);
     saveTimers.current[answerRow.id] = window.setTimeout(() => {
+      delete saveTimers.current[answerRow.id];
       void persistAnswer(answerRow.id, nextPayload, nextFlagged);
     }, 350);
+  };
+
+  const handleSaveCurrentAnswer = async () => {
+    const pendingTimer = saveTimers.current[current.id];
+    if (pendingTimer) window.clearTimeout(pendingTimer);
+    delete saveTimers.current[current.id];
+    await persistAnswer(current.id, current.answer_json, current.is_flagged);
   };
 
   // ==================== EXAM RUNNER UI ====================
@@ -499,6 +516,33 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
                 className="w-full rounded-2xl border border-[#CBD5E1] px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4FB3A2]"
               />
             )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <p className="text-xs text-[#667085]" aria-live="polite">
+                {answerSaveStatus[current.id] === 'saving'
+                  ? 'Menyimpan jawaban soal ini...'
+                  : answerSaveStatus[current.id] === 'saved'
+                    ? 'Jawaban soal ini sudah tersimpan.'
+                    : answerSaveStatus[current.id] === 'offline'
+                      ? 'Belum tersimpan. Periksa koneksi lalu coba lagi.'
+                      : 'Simpan jawaban soal ini kapan saja.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleSaveCurrentAnswer()}
+                disabled={submitting || answerSaveStatus[current.id] === 'saving'}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#2E7D71] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#24685E] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {answerSaveStatus[current.id] === 'saved'
+                  ? <CheckCircle2 className="h-4 w-4" />
+                  : <Save className="h-4 w-4" />}
+                {answerSaveStatus[current.id] === 'saving'
+                  ? 'Menyimpan...'
+                  : answerSaveStatus[current.id] === 'saved'
+                    ? 'Tersimpan'
+                    : 'Simpan Jawaban'}
+              </button>
+            </div>
 
             {/* Prev/Next Navigation */}
             <div className="flex items-center justify-between pt-4 border-t border-[#EEF2F6]">
