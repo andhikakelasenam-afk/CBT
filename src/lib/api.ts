@@ -106,6 +106,7 @@ export async function importQuestionsViaServer(input: {
   fileName: string;
   storagePath?: string;
   sourceUrl?: string;
+  sourceText?: string;
   subjectName: string;
   provider: 'gemini' | 'cloudflare';
 }): Promise<{
