@@ -265,11 +265,11 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
     }, 350);
   };
 
-  const handleSaveCurrentAnswer = async () => {
-    const pendingTimer = saveTimers.current[current.id];
+  const handleSaveAnswer = async (answerRow: ExamAnswerItem) => {
+    const pendingTimer = saveTimers.current[answerRow.id];
     if (pendingTimer) window.clearTimeout(pendingTimer);
-    delete saveTimers.current[current.id];
-    await persistAnswer(current.id, current.answer_json, current.is_flagged);
+    delete saveTimers.current[answerRow.id];
+    await persistAnswer(answerRow.id, answerRow.answer_json, answerRow.is_flagged);
   };
 
   // ==================== EXAM RUNNER UI ====================
@@ -529,7 +529,7 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
               </p>
               <button
                 type="button"
-                onClick={() => void handleSaveCurrentAnswer()}
+                onClick={() => void handleSaveAnswer(current)}
                 disabled={submitting || answerSaveStatus[current.id] === 'saving'}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#2E7D71] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#24685E] disabled:cursor-not-allowed disabled:opacity-50"
               >
