@@ -875,40 +875,63 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   : 'Folder ini masih kosong. Tambahkan soal manual, impor PDF, atau gunakan AI Gemini.'}
               </div>
             ) : (
-              <div className="divide-y divide-[#EEF2F6]">
-                {filtered.map((q) => (
-                  <div key={q.id} className="flex items-start justify-between gap-4 p-5 hover:bg-[#F8FAFC]/60">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#5B6778]">
-                        <span className="font-semibold text-[#2E7D71]">{QUESTION_TYPE_LABELS[q.question_type]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{DIFFICULTY_LABELS[q.difficulty]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{q.points} poin</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{q.source === 'ai_gemini' ? 'AI Gemini' : q.source === 'imported' ? 'Impor PDF' : 'Manual'}</span>
+              <div className="border-b border-[#E5EBF0] bg-white px-4 py-3 sm:px-5">
+                <p className="text-xs font-bold text-[#1D2939]">Daftar Soal</p>
+                <p className="mt-0.5 text-[11px] text-[#667085]">Setiap soal ditampilkan dalam kartu terpisah agar lebih mudah dibaca dan dikelola.</p>
+              </div>
+              <div className="space-y-3 bg-[#F8FAFC] p-3 sm:p-4">
+                {filtered.map((q, index) => (
+                  <article
+                    key={q.id}
+                    className="rounded-2xl border border-[#E5EBF0] bg-white p-4 transition hover:border-[#CBD5E1] hover:shadow-sm sm:p-5"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F2F5F7] text-xs font-bold tabular-nums text-[#475467]">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-[#EAF6F4] px-2.5 py-1 text-[11px] font-semibold text-[#2E7D71]">
+                            {QUESTION_TYPE_LABELS[q.question_type]}
+                          </span>
+                          <span className="rounded-full bg-[#F2F4F7] px-2.5 py-1 text-[11px] font-medium text-[#475467]">
+                            {DIFFICULTY_LABELS[q.difficulty]}
+                          </span>
+                          <span className="rounded-full bg-[#FFF7E8] px-2.5 py-1 text-[11px] font-semibold text-[#9A6700]">
+                            {q.points} poin
+                          </span>
+                          <span className="rounded-full bg-[#EEF4FF] px-2.5 py-1 text-[11px] font-medium text-[#3538CD]">
+                            {q.source === 'ai_gemini' ? 'AI Gemini' : q.source === 'imported' ? 'Impor PDF' : 'Manual'}
+                          </span>
+                        </div>
+                        {q.topic && (
+                          <p className="text-[11px] font-semibold text-[#667085]">
+                            Topik: <span className="font-medium text-[#475467]">{q.topic}</span>
+                          </p>
+                        )}
+                        <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[#1D2939]">{q.stem}</p>
+                        {q.image_url && isSafeMediaUrl(q.image_url) && (
+                          <img
+                            src={q.image_url}
+                            alt={q.image_alt || 'Gambar pendukung soal'}
+                            referrerPolicy="no-referrer"
+                            className="mt-2 max-h-40 max-w-full rounded-xl border border-[#E5EBF0] bg-[#F8FAFC] object-contain object-left"
+                          />
+                        )}
                       </div>
-                      {q.topic && <p className="text-[11px] font-semibold text-[#667085]">{q.topic}</p>}
-                      <p className="text-sm leading-relaxed text-[#1D2939]">{q.stem}</p>
-                      {q.image_url && isSafeMediaUrl(q.image_url) && (
-                        <img
-                          src={q.image_url}
-                          alt={q.image_alt || 'Gambar pendukung soal'}
-                          referrerPolicy="no-referrer"
-                          className="mt-2 h-28 w-auto rounded-xl border border-[#E5EBF0] bg-[#F8FAFC] object-contain"
-                        />
-                      )}
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(q.id)}
-                      className="shrink-0 rounded-lg p-2 text-[#5B6778] hover:bg-[#FFF0ED] hover:text-[#DC4D36]"
-                      aria-label="Hapus soal"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(q.id)}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#FEE4E2] bg-white px-2.5 py-2 text-xs font-medium text-[#B42318] transition hover:bg-[#FFF0ED]"
+                        aria-label="Hapus soal"
+                        title="Hapus soal"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span className="hidden sm:inline">Hapus</span>
+                      </button>
+                    </div>
+                  </article>
                 ))}
               </div>
             )}
