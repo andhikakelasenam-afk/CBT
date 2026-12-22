@@ -34,7 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'grading', label: 'Koreksi', icon: FileCheck2, roles: ['admin', 'guru'] },
   { id: 'reports', label: 'Laporan', icon: BarChart3, roles: ['admin', 'guru'] },
   { id: 'users', label: 'Pengguna', icon: Users, roles: ['admin'] },
-  { id: 'audit', label: 'Status Audit', icon: ShieldCheck, roles: ['admin', 'guru', 'siswa', 'guest'] },
+  { id: 'audit', label: 'Status Audit', icon: ShieldCheck, roles: ['admin', 'guru', 'guest'] },
 ];
 
 interface ShellLayoutProps {
@@ -67,7 +67,7 @@ export function ShellLayout({
   const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(effectiveRole));
   const mobileItems =
     effectiveRole === 'siswa'
-      ? visibleItems.filter((item) => ['dashboard', 'student-exams', 'audit'].includes(item.id))
+      ? visibleItems.filter((item) => ['dashboard', 'student-exams'].includes(item.id))
       : effectiveRole === 'guest'
         ? visibleItems.filter((item) => ['dashboard', 'audit'].includes(item.id))
         : visibleItems.filter((item) => ['dashboard', 'materials', 'exams', 'reports'].includes(item.id));
@@ -228,14 +228,16 @@ export function ShellLayout({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => onSelectSection('audit')}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#5B6778] hover:bg-[#F2F5F7] hover:text-[#1D2939] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ShieldCheck className="h-4 w-4 text-[#2E7D71]" />
-              <span>{supabaseReady ? 'Supabase Terpasang' : 'Perlu Konfigurasi'}</span>
-            </button>
+            {effectiveRole !== 'siswa' && (
+              <button
+                type="button"
+                onClick={() => onSelectSection('audit')}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#5B6778] hover:bg-[#F2F5F7] hover:text-[#1D2939] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#2E7D71]" />
+                <span>{supabaseReady ? 'Supabase Terpasang' : 'Perlu Konfigurasi'}</span>
+              </button>
+            )}
 
             {profile ? (
               <div className="flex items-center gap-2.5 rounded-2xl border border-white/20 bg-white/10 pl-1 pr-1 py-1 lg:border-[#E5EBF0] lg:bg-white lg:pl-2 lg:pr-3 lg:py-1.5">
@@ -282,7 +284,7 @@ export function ShellLayout({
         aria-label="Navigasi bawah"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#1713C7] px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(23,19,199,0.18)] lg:hidden"
       >
-        <div className={`grid ${effectiveRole === 'siswa' ? 'grid-cols-4' : effectiveRole === 'guest' ? 'grid-cols-3' : 'grid-cols-5'} items-end gap-1`}>
+        <div className={`grid ${effectiveRole === 'siswa' ? 'grid-cols-3' : effectiveRole === 'guest' ? 'grid-cols-3' : 'grid-cols-5'} items-end gap-1`}>
           {mobileItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
