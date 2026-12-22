@@ -1103,7 +1103,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                         <p className="mt-1.5 text-[11px] text-[#B54708]">Belum ada materi untuk mata pelajaran ini. Tambahkan materi terlebih dahulu di menu Materi Online.</p>
                       )}
                       <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
-                        AI akan menggunakan teks dan ringkasan materi yang sudah tersimpan. Materi asli tidak diubah atau dihapus.
+                        Gemini membaca teks materi yang sudah tersimpan untuk mengambil soal aslinya. Materi asli tidak diubah atau dihapus.
                       </p>
                     </div>
                     <div className="rounded-2xl border border-[#E3E7FF] bg-[#F5F6FF] p-4 text-xs leading-relaxed text-[#44427C]">
