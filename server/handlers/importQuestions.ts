@@ -546,6 +546,7 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       // toMarkdown conversion a hard dependency for these documents.
       let markdown = '';
       try {
+        if (!buffer) throw new Error('Sumber PDF tidak tersedia untuk Cloudflare AI.');
         markdown = await convertPdfToMarkdown(buffer, parsed.data.fileName);
       } catch (conversionError) {
         if (extractedText.length < 40) {
