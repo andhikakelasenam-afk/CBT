@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   CloudUpload,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   FileUp,
@@ -111,7 +112,11 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
 
   // Import existing question papers from a local PDF or shared Google Drive PDF.
   const [importOpen, setImportOpen] = useState(false);
+  const [importSourceMode, setImportSourceMode] = useState<'paper' | 'material'>('paper');
   const [importMode, setImportMode] = useState<'file' | 'drive'>('file');
+  const [importMaterialId, setImportMaterialId] = useState('');
+  const [importMaterialCount, setImportMaterialCount] = useState(10);
+  const [importMaterialDifficulty, setImportMaterialDifficulty] = useState<DifficultyLevel>('sedang');
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importUrl, setImportUrl] = useState('');
   const [importSubjectId, setImportSubjectId] = useState('');
@@ -135,7 +140,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           )
           .order('created_at', { ascending: false }),
         supabase.from('subjects').select('*').order('name'),
-        supabase.from('materials').select('id, title, subject_id, extracted_text').order('created_at', { ascending: false }),
+        supabase.from('materials').select('id, title, subject_id, extracted_text, summary').order('created_at', { ascending: false }),
       ]);
       if (qRes.error) throw qRes.error;
       if (sRes.error) throw sRes.error;
@@ -378,6 +383,68 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
       setImportErrorMsg('Pilih mata pelajaran untuk soal yang akan diimpor.');
       return;
     }
+    if (importSourceMode === 'material') {
+      const selectedMaterial = materials.find(
+        (material) => material.id === importMaterialId && material.subject_id === importSubjectId,
+      );
+      if (!selectedMaterial) {
+        setImportErrorMsg('Pilih materi dari Materi Online untuk mata pelajaran tersebut.');
+        return;
+      }
+      const sourceText = [selectedMaterial.summary, selectedMaterial.extracted_text]
+        .filter((value) => typeof value === 'string' && value.trim())
+        .join('\n\n');
+      if (sourceText.trim().length < 80) {
+        setImportErrorMsg('Materi ini belum memiliki teks yang cukup untuk dibuat menjadi soal. Buka Materi Online dan periksa hasil pembacaan materinya.');
+        return;
+      }
+
+      setImportBusy(true);
+      setImportErrorMsg(null);
+      setImportNoticeMsg(null);
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      try {
+        const result = await generateQuestionsViaServer({
+          subjectName: selectedSubject.name,
+          topic: selectedMaterial.title,
+          materialText: sourceText,
+          questionCount: importMaterialCount,
+          difficulty: importMaterialDifficulty,
+          questionTypes: ALL_TYPES,
+          autoDetectTypes: true,
+        });
+        if (!result.questions.length) {
+          throw new Error('AI belum berhasil membuat soal dari materi ini. Coba pilih materi lain atau periksa isi materinya.');
+        }
+        setImportMaterialId(selectedMaterial.id);
+        setImportDrafts(result.questions.map((question) => ({
+          question_type: question.question_type,
+          difficulty: question.difficulty,
+          topic: question.topic || selectedMaterial.title,
+          stem: question.stem,
+          points: question.points,
+          options_json: question.options_json,
+          answer_key_json: question.answer_key_json,
+          rubric: question.rubric,
+          explanation: question.explanation,
+          source_page: null,
+          image_url: null,
+          image_alt: null,
+          has_illustration: false,
+          needs_review: Boolean(question.needs_review),
+          included: true,
+        })));
+        setImportNoticeMsg('Soal dibuat dari materi online: ' + selectedMaterial.title + '. Periksa kembali isi dan kunci jawaban sebelum menyimpan.');
+        setSuccessMsg(result.questions.length + ' draf soal berhasil dibuat dari Materi Online.');
+      } catch (err) {
+        setImportErrorMsg(err instanceof Error ? err.message : 'Gagal membuat soal dari Materi Online.');
+      } finally {
+        setImportBusy(false);
+      }
+      return;
+    }
+
     if (importMode === 'file' && !importFile) {
       setImportErrorMsg('Pilih file PDF dari komputer terlebih dahulu.');
       return;
@@ -553,7 +620,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           .from('questions')
           .insert({
             subject_id: importSubjectId,
-            material_id: null,
+            material_id: importMaterialId || null,
             question_type: draft.question_type,
             difficulty: draft.difficulty,
             topic: draft.topic,
@@ -643,6 +710,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     if (filterSubject !== 'all') setImportSubjectId(filterSubject);
     setImportOpen(true);
     setImportDrafts([]);
+    setImportSourceMode('paper');
+    setImportMaterialId('');
     setImportFile(null);
     setImportUrl('');
     setImportErrorMsg(null);
@@ -905,6 +974,29 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
             {importDrafts.length === 0 ? (
               <form onSubmit={handleImportQuestionPaper} className="space-y-5 overflow-y-auto p-5 sm:p-6">
                 <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Sumber soal</label>
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#F2F4F7] p-1">
+                    <button
+                      type="button"
+                      onClick={() => { setImportSourceMode('paper'); setImportMaterialId(''); }}
+                      className={importSourceMode === 'paper'
+                        ? 'rounded-xl bg-white px-3 py-2.5 text-xs font-bold text-[#1713C7] shadow-sm'
+                        : 'rounded-xl px-3 py-2.5 text-xs font-semibold text-[#667085]'}
+                    >
+                      <span className="inline-flex items-center justify-center gap-2"><FileUp className="h-4 w-4" /> Naskah Soal</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setImportSourceMode('material'); setImportFile(null); setImportUrl(''); setImportErrorMsg(null); }}
+                      className={importSourceMode === 'material'
+                        ? 'rounded-xl bg-white px-3 py-2.5 text-xs font-bold text-[#1713C7] shadow-sm'
+                        : 'rounded-xl px-3 py-2.5 text-xs font-semibold text-[#667085]'}
+                    >
+                      <span className="inline-flex items-center justify-center gap-2"><BookOpen className="h-4 w-4" /> Materi Online</span>
+                    </button>
+                  </div>
+                </div>
+                <div>
                   <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Mata Pelajaran</label>
                   <select
                     value={importSubjectId}
@@ -918,6 +1010,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   </select>
                 </div>
 
+                {importSourceMode === 'paper' ? (
+                  <>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">AI untuk membaca dan menyusun soal</label>
                   <select
@@ -1006,16 +1100,79 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   </ul>
                 </div>
 
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Pilih materi dari menu Materi Online</label>
+                      <select
+                        value={importMaterialId}
+                        onChange={(e) => setImportMaterialId(e.target.value)}
+                        required
+                        className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-3 text-sm"
+                      >
+                        <option value="">-- Pilih materi --</option>
+                        {materials.filter((material) => material.subject_id === importSubjectId).map((material) => (
+                          <option key={material.id} value={material.id}>{material.title}</option>
+                        ))}
+                      </select>
+                      {materials.filter((material) => material.subject_id === importSubjectId).length === 0 && (
+                        <p className="mt-1.5 text-[11px] text-[#B54708]">Belum ada materi untuk mata pelajaran ini. Tambahkan materi terlebih dahulu di menu Materi Online.</p>
+                      )}
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
+                        AI akan menggunakan teks dan ringkasan materi yang sudah tersimpan. Materi asli tidak diubah atau dihapus.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Jumlah soal</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={25}
+                          value={importMaterialCount}
+                          onChange={(e) => setImportMaterialCount(Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
+                          className="w-full rounded-xl border border-[#E5EBF0] px-3.5 py-3 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Tingkat kesulitan</label>
+                        <select
+                          value={importMaterialDifficulty}
+                          onChange={(e) => setImportMaterialDifficulty(e.target.value as DifficultyLevel)}
+                          className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-3 text-sm"
+                        >
+                          <option value="mudah">Mudah</option>
+                          <option value="sedang">Sedang</option>
+                          <option value="sulit">Sulit</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="rounded-2xl border border-[#E3E7FF] bg-[#F5F6FF] p-4 text-xs leading-relaxed text-[#44427C]">
+                      <p className="font-bold">Yang akan dilakukan AI</p>
+                      <ul className="mt-2 list-disc space-y-1 pl-4">
+                        <li>Membaca materi sesuai mata pelajaran yang dipilih.</li>
+                        <li>Membuat soal berdasarkan isi materi, bukan mengambil soal yang sudah ada.</li>
+                        <li>Menentukan jenis soal secara otomatis: pilihan ganda, isian, uraian, benar/salah, menjodohkan, atau pilihan ganda kompleks sesuai isi materi.</li>
+                        <li>Menyiapkan kunci jawaban dan rubrik uraian, lalu menampilkan pratinjau sebelum disimpan.</li>
+                      </ul>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={importBusy || !importSubjectId || (importMode === 'file' ? !importFile : !importUrl.trim())}
+                    disabled={importBusy || !importSubjectId || (importSourceMode === 'material'
+                      ? !importMaterialId
+                      : (importMode === 'file' ? !importFile : !importUrl.trim()))}
                     className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-5 py-3 text-sm font-semibold text-white hover:bg-[#2823D6] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />
                     {importBusy
-                      ? (importAiProvider === 'gemini' ? 'Gemini sedang membaca dan mengenali jenis soal...' : 'Cloudflare AI sedang menyusun soal...')
-                      : 'Baca dan Kenali Soal Otomatis'}
+                      ? (importSourceMode === 'material'
+                        ? 'Gemini sedang membuat soal dari materi...'
+                        : (importAiProvider === 'gemini' ? 'Gemini sedang membaca dan mengenali jenis soal...' : 'Cloudflare AI sedang menyusun soal...'))
+                      : (importSourceMode === 'material' ? 'Buat Soal dari Materi Online' : 'Baca dan Kenali Soal Otomatis')}
                   </button>
                 </div>
               </form>
@@ -1043,7 +1200,12 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Simpan ke mata pelajaran</label>
                     <select
                       value={importSubjectId}
-                      onChange={(e) => setImportSubjectId(e.target.value)}
+                      onChange={(e) => {
+                        setImportSubjectId(e.target.value);
+                        if (importMaterialId && materials.find((material) => material.id === importMaterialId)?.subject_id !== e.target.value) {
+                          setImportMaterialId('');
+                        }
+                      }}
                       className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3 py-2.5 text-xs"
                     >
                       {subjects.map((subject) => (
