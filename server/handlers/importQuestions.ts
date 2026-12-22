@@ -24,7 +24,7 @@ const ImportQuestionSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   storagePath: z.string().trim().max(500).optional(),
   sourceUrl: z.string().trim().url().max(2048).optional(),
-  sourceText: z.string().trim().min(80).max(40000).optional(),
+  sourceText: z.string().trim().min(80).max(60000).optional(),
   subjectName: z.string().trim().min(2).max(120),
   provider: z.enum(['gemini', 'cloudflare']).optional().default('gemini'),
 }).superRefine((value, ctx) => {
@@ -379,7 +379,7 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
 
   try {
     const context = await requireAuth(req, ['admin', 'guru']);
-    const rawBody = await readJsonBody(req, 96 * 1024);
+    const rawBody = await readJsonBody(req, 128 * 1024);
     const parsed = ImportQuestionSchema.safeParse(rawBody);
     if (!parsed.success) {
       sendJson(res, 400, {
@@ -529,7 +529,7 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       imageContext,
       '',
       isMaterialSource
-        ? 'TEKS MATERI ONLINE (sumber asli; ekstrak hanya soal yang sudah ada):\n' + extractedText.slice(0, 36000)
+        ? 'TEKS MATERI ONLINE (sumber asli; ekstrak hanya soal yang sudah ada):\n' + extractedText.slice(0, 60000)
         : 'Teks hasil pembacaan awal PDF (untuk membantu nomor halaman dan pemisahan soal):\n' +
           extractedText.slice(0, parsed.data.provider === 'cloudflare' ? 6000 : 26000),
     ].join('\n');
