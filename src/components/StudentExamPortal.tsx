@@ -99,9 +99,21 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
 
     const orderMap = new Map<string, number>();
     (attempt.question_order_json || []).forEach((qid, idx) => orderMap.set(qid, idx));
-    const ordered = ((ansRows || []) as ExamAnswerItem[]).sort(
-      (a, b) => (orderMap.get(a.question_id) ?? 999) - (orderMap.get(b.question_id) ?? 999),
-    );
+    // Kelompokkan soal hanya untuk tampilan akun siswa:
+    // semua jenis pilihan ganda terlebih dahulu, lalu isian singkat, dan uraian terakhir.
+    // Urutan acak yang sudah ditetapkan ujian tetap dipertahankan di dalam setiap kelompok.
+    const getQuestionGroupOrder = (questionType?: string) => {
+      if (questionType === 'isian_singkat') return 1;
+      if (questionType === 'uraian') return 2;
+      return 0;
+    };
+    const ordered = ((ansRows || []) as ExamAnswerItem[]).sort((a, b) => {
+      const groupDifference =
+        getQuestionGroupOrder(a.question?.question_type) -
+        getQuestionGroupOrder(b.question?.question_type);
+      if (groupDifference !== 0) return groupDifference;
+      return (orderMap.get(a.question_id) ?? 999) - (orderMap.get(b.question_id) ?? 999);
+    });
 
     autoSubmitTriggered.current = false;
     setActiveAttempt(attempt);
