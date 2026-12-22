@@ -41,6 +41,12 @@ export function ExamManagementModule({ profile }: ExamManagementModuleProps) {
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set());
   const [savingAttach, setSavingAttach] = useState(false);
 
+  const attachableQuestions = attachExam
+    ? allQuestions.filter((question) => question.subject_id === attachExam.subject_id)
+    : [];
+  const allAttachableSelected =
+    attachableQuestions.length > 0 && attachableQuestions.every((question) => selectedQuestionIds.has(question.id));
+
   const loadData = useCallback(async () => {
     if (!supabase) return;
     setLoading(true);
@@ -436,9 +442,34 @@ export function ExamManagementModule({ profile }: ExamManagementModuleProps) {
               </button>
             </div>
 
+            <div className="flex items-center justify-between gap-3 border-b border-[#E5EBF0] py-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#344054]">
+                <input
+                  type="checkbox"
+                  checked={allAttachableSelected}
+                  disabled={attachableQuestions.length === 0}
+                  onChange={(e) => {
+                    const shouldSelectAll = e.target.checked;
+                    setSelectedQuestionIds((prev) => {
+                      const next = new Set(prev);
+                      attachableQuestions.forEach((question) => {
+                        if (shouldSelectAll) next.add(question.id);
+                        else next.delete(question.id);
+                      });
+                      return next;
+                    });
+                  }}
+                  className="h-4 w-4 rounded border-[#D0D5DD] text-[#2E7D71] focus:ring-[#4FB3A2]"
+                />
+                <span>Centang semua soal</span>
+              </label>
+              <span className="text-[11px] tabular-nums text-[#667085]">
+                {selectedQuestionIds.size} dari {attachableQuestions.length} dipilih
+              </span>
+            </div>
+
             <div className="flex-1 overflow-y-auto cbt-scroll divide-y divide-[#EEF2F6] py-2">
-              {allQuestions
-                .filter((q) => q.subject_id === attachExam.subject_id)
+              {attachableQuestions
                 .map((q) => {
                   const checked = selectedQuestionIds.has(q.id);
                   return (
