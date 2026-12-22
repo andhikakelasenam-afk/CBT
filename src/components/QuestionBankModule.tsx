@@ -875,11 +875,12 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   : 'Folder ini masih kosong. Tambahkan soal manual, impor PDF, atau gunakan AI Gemini.'}
               </div>
             ) : (
-              <div className="border-b border-[#E5EBF0] bg-white px-4 py-3 sm:px-5">
-                <p className="text-xs font-bold text-[#1D2939]">Daftar Soal</p>
-                <p className="mt-0.5 text-[11px] text-[#667085]">Setiap soal ditampilkan dalam kartu terpisah agar lebih mudah dibaca dan dikelola.</p>
-              </div>
-              <div className="space-y-3 bg-[#F8FAFC] p-3 sm:p-4">
+              <>
+                <div className="border-b border-[#E5EBF0] bg-white px-4 py-3 sm:px-5">
+                  <p className="text-xs font-bold text-[#1D2939]">Daftar Soal</p>
+                  <p className="mt-0.5 text-[11px] text-[#667085]">Setiap soal ditampilkan dalam kartu terpisah agar lebih mudah dibaca dan dikelola.</p>
+                </div>
+                <div className="space-y-3 bg-[#F8FAFC] p-3 sm:p-4">
                 {filtered.map((q, index) => (
                   <article
                     key={q.id}
@@ -933,7 +934,8 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     </div>
                   </article>
                 ))}
-              </div>
+                </div>
+              </>
             )}
           </div>
         </section>
