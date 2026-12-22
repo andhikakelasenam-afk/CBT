@@ -162,16 +162,60 @@ export function GradingModule({ profile }: GradingModuleProps) {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await saveManualGradeViaServer({
+      const savedGrade = await saveManualGradeViaServer({
         attemptId: selectedAttempt.id,
         answerId: ans.id,
         scoreAwarded: Number(draftScores[ans.id] ?? 0),
         teacherFeedback: draftFeedback[ans.id] || '',
       });
+
+      // Update the saved answer locally instead of querying every answer again.
+      const savedFeedback = draftFeedback[ans.id]?.trim() || null;
+      setManualAnswers((current) =>
+        current.map((answer) =>
+          answer.id === ans.id
+            ? {
+                ...answer,
+                score_awarded: savedGrade.scoreAwarded,
+                teacher_feedback: savedFeedback,
+                is_correct: savedGrade.scoreAwarded >= Number(answer.max_points || 10) * 0.6,
+                graded_at: new Date().toISOString(),
+              }
+            : answer,
+        ),
+      );
+
       setSuccessMsg('Skor isian singkat/uraian disimpan dan nilai akhir ujian telah dihitung ulang.');
-      const refreshedAttempts = await loadQueue();
-      const refreshedAttempt = refreshedAttempts.find((attempt) => attempt.id === selectedAttempt.id) || selectedAttempt;
-      await openAttempt(refreshedAttempt);
+
+      // Refresh only this attempt so its status and final grade stay current.
+      if (supabase) {
+        try {
+          const { data, error } = await supabase
+            .from('exam_attempts')
+            .select(
+              '*, grade:exam_attempt_grades(*), student:profiles(full_name, email, nisn_nip, username, class_id), exam:exams(title, kkm, duration_minutes, subject:subjects(id, name, accent_color))',
+            )
+            .eq('id', selectedAttempt.id)
+            .maybeSingle();
+
+          if (error) throw error;
+          if (!data) throw new Error('Ringkasan percobaan ujian tidak ditemukan.');
+
+          const refreshedAttempt = data as ExamAttemptItem;
+          setAttempts((current) =>
+            current.map((attempt) => (attempt.id === refreshedAttempt.id ? refreshedAttempt : attempt)),
+          );
+          setSelectedAttempt((current) =>
+            current?.id === refreshedAttempt.id ? refreshedAttempt : current,
+          );
+        } catch (refreshError) {
+          const detail =
+            refreshError instanceof Error ? ` (${refreshError.message})` : '';
+          setErrorMsg(
+            `Skor berhasil disimpan, tetapi ringkasan nilai belum diperbarui otomatis. Muat ulang halaman untuk menyegarkannya.${detail}`,
+          );
+        }
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan koreksi manual.');
     } finally {
