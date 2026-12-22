@@ -5,6 +5,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  Send,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -48,24 +49,29 @@ export function GradingModule({ profile }: GradingModuleProps) {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
+  const [publishSubjectFilter, setPublishSubjectFilter] = useState('all');
+  const [publishingId, setPublishingId] = useState<string | null>(null);
 
-  const loadQueue = useCallback(async () => {
-    if (!supabase) return;
+  const loadQueue = useCallback(async (): Promise<ExamAttemptItem[]> => {
+    if (!supabase) return [];
     setLoading(true);
     setErrorMsg(null);
     try {
       const { data, error } = await supabase
         .from('exam_attempts')
         .select(
-          '*, student:profiles(full_name, email, nisn_nip, class_id), exam:exams(title, kkm, duration_minutes, subject:subjects(name, accent_color))',
+          '*, grade:exam_attempt_grades(*), student:profiles(full_name, email, nisn_nip, username, class_id), exam:exams(title, kkm, duration_minutes, subject:subjects(id, name, accent_color))',
         )
         .in('status', ['dikumpulkan', 'dinilai'])
         .order('submitted_at', { ascending: false })
         .limit(100);
       if (error) throw error;
-      setAttempts((data || []) as ExamAttemptItem[]);
+      const rows = (data || []) as ExamAttemptItem[];
+      setAttempts(rows);
+      return rows;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat antrean koreksi.');
+      return [];
     } finally {
       setLoading(false);
     }
@@ -163,14 +169,57 @@ export function GradingModule({ profile }: GradingModuleProps) {
         teacherFeedback: draftFeedback[ans.id] || '',
       });
       setSuccessMsg('Skor isian singkat/uraian disimpan dan nilai akhir ujian telah dihitung ulang.');
-      await loadQueue();
-      await openAttempt(selectedAttempt);
+      const refreshedAttempts = await loadQueue();
+      const refreshedAttempt = refreshedAttempts.find((attempt) => attempt.id === selectedAttempt.id) || selectedAttempt;
+      await openAttempt(refreshedAttempt);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan koreksi manual.');
     } finally {
       setSavingId(null);
     }
   };
+
+  const handlePublishResult = async (attempt: ExamAttemptItem) => {
+    if (!supabase || attempt.grade?.final_score === null || attempt.grade?.final_score === undefined) return;
+    const studentName = attempt.student?.full_name || 'Siswa';
+    const subjectName = attempt.exam?.subject?.name || 'Umum';
+    const score = attempt.grade.final_score;
+    if (!window.confirm(`Kirim nilai ${score} untuk ${studentName} pada ${subjectName}?`)) return;
+
+    setPublishingId(attempt.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const { error } = await supabase.rpc('publish_exam_attempt_result', { p_attempt_id: attempt.id });
+      if (error) throw error;
+      setSuccessMsg(`Nilai ${studentName} untuk ${subjectName} berhasil dikirim ke akun siswa.`);
+      await loadQueue();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim nilai kepada siswa.');
+    } finally {
+      setPublishingId(null);
+    }
+  };
+
+  const completedAttempts = attempts.filter(
+    (attempt) =>
+      attempt.status === 'dinilai' &&
+      attempt.grade?.final_score !== null &&
+      attempt.grade?.final_score !== undefined,
+  );
+  const publishSubjects = Array.from(
+    new Map(
+      completedAttempts.map((attempt) => [
+        attempt.exam?.subject?.id || 'none',
+        attempt.exam?.subject?.name || 'Umum',
+      ]),
+    ),
+    ([id, name]) => ({ id, name }),
+  ).sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  const filteredPublishAttempts =
+    publishSubjectFilter === 'all'
+      ? completedAttempts
+      : completedAttempts.filter((attempt) => (attempt.exam?.subject?.id || 'none') === publishSubjectFilter);
 
   const handleResetExam = async () => {
     if (!resetTarget || resetConfirmText.trim().toUpperCase() !== 'RESET') return;
@@ -326,6 +375,67 @@ export function GradingModule({ profile }: GradingModuleProps) {
         </section>
       )}
 
+      <section className="rounded-2xl border border-[#E5EBF0] bg-white p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-[#1D2939]">Kirim Nilai kepada Siswa</h2>
+            <p className="mt-1 text-xs text-[#667085]">
+              Nilai dapat dikirim setelah semua soal isian dan uraian selesai dikoreksi. Pengiriman dilakukan per siswa dan mata pelajaran.
+            </p>
+          </div>
+          <select
+            value={publishSubjectFilter}
+            onChange={(event) => setPublishSubjectFilter(event.target.value)}
+            className="rounded-xl border border-[#E5EBF0] bg-white px-3 py-2 text-xs font-medium"
+          >
+            <option value="all">Semua Mata Pelajaran</option>
+            {publishSubjects.map((subject) => (
+              <option key={subject.id} value={subject.id}>{subject.name}</option>
+            ))}
+          </select>
+        </div>
+
+        {filteredPublishAttempts.length === 0 ? (
+          <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-[#667085]">
+            Belum ada nilai final pada mata pelajaran ini. Selesaikan seluruh koreksi terlebih dahulu.
+          </p>
+        ) : (
+          <div className="divide-y divide-[#EEF2F6]">
+            {filteredPublishAttempts.map((attempt) => {
+              const grade = attempt.grade!;
+              const subjectName = attempt.exam?.subject?.name || 'Umum';
+              const account = attempt.student?.username || attempt.student?.nisn_nip || attempt.student?.email || 'Akun siswa';
+              return (
+                <div key={attempt.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#1D2939]">{attempt.student?.full_name || 'Siswa'}</p>
+                    <p className="text-xs text-[#667085]">{subjectName} · {attempt.exam?.title || 'Ujian'}</p>
+                    <p className="mt-1 text-[11px] text-[#667085]">
+                      Akun: <span className="font-mono">{account}</span> · Nilai: <span className="font-mono font-bold text-[#1D2939]">{grade.final_score}</span>
+                    </p>
+                  </div>
+                  {grade.published_at ? (
+                    <span className="text-xs font-semibold text-[#1E6B5E]">
+                      Sudah dikirim · {formatDateTimeId(grade.published_at)}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handlePublishResult(attempt)}
+                      disabled={publishingId === attempt.id}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#2E7D71] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#24685E] disabled:opacity-50"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      {publishingId === attempt.id ? 'Mengirim...' : 'Kirim Nilai'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 rounded-3xl bg-white border border-[#E5EBF0] overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E5EBF0]">
@@ -363,7 +473,7 @@ export function GradingModule({ profile }: GradingModuleProps) {
                       </div>
                       <p className="text-xs text-[#5B6778] mt-0.5 truncate">{att.exam?.title}</p>
                       <p className="text-[11px] text-[#667085] font-mono tabular-nums mt-1">
-                        Skor Sementara/Akhir: {att.final_score ?? 0} · {formatDateTimeId(att.submitted_at)}
+                        Nilai Hasil Koreksi: {att.grade?.final_score ?? 'Menunggu koreksi'} · {formatDateTimeId(att.submitted_at)}
                       </p>
                     </button>
                     {isAdmin && (
@@ -404,10 +514,10 @@ export function GradingModule({ profile }: GradingModuleProps) {
                 </div>
                 <div className="text-right font-mono tabular-nums text-xs">
                   <p className="text-[#5B6778]">
-                    Otomatis: {selectedAttempt.auto_score} · Manual: {selectedAttempt.manual_score}
+                    Otomatis: {selectedAttempt.grade?.auto_score ?? 0} · Manual: {selectedAttempt.grade?.manual_score ?? 0}
                   </p>
                   <p className="text-base font-bold text-[#1D2939]">
-                    Nilai Akhir: {selectedAttempt.final_score ?? 0}
+                    Nilai Akhir: {selectedAttempt.grade?.final_score ?? 'Menunggu koreksi'}
                   </p>
                 </div>
               </div>

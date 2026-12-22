@@ -40,7 +40,7 @@ export function ReportsModule() {
         supabase
           .from('exam_attempts')
           .select(
-            '*, student:profiles(full_name, nisn_nip, email, class_id), exam:exams(title, kkm)',
+            '*, grade:exam_attempt_grades(auto_score, manual_score, max_possible_score, final_score, is_passed, published_at), student:profiles(full_name, nisn_nip, email, class_id), exam:exams(title, kkm)',
           )
           .in('status', ['dikumpulkan', 'dinilai'])
           .order('submitted_at', { ascending: false }),
@@ -133,13 +133,13 @@ export function ReportsModule() {
   );
 
   const summary = useMemo(() => {
-    const graded = filtered.filter((a) => a.status === 'dinilai' && a.final_score !== null);
+    const graded = filtered.filter((a) => a.status === 'dinilai' && a.grade?.final_score !== null && a.grade?.final_score !== undefined);
     const avg =
       graded.length > 0
-        ? graded.reduce((acc, a) => acc + Number(a.final_score || 0), 0) / graded.length
+        ? graded.reduce((acc, a) => acc + Number(a.grade?.final_score || 0), 0) / graded.length
         : 0;
-    const passed = graded.filter((a) => a.is_passed === true).length;
-    const highest = graded.length > 0 ? Math.max(...graded.map((a) => Number(a.final_score || 0))) : 0;
+    const passed = graded.filter((a) => a.grade?.is_passed === true).length;
+    const highest = graded.length > 0 ? Math.max(...graded.map((a) => Number(a.grade?.final_score || 0))) : 0;
 
     const buckets = [
       { range: '0–49', count: 0 },
@@ -148,7 +148,7 @@ export function ReportsModule() {
       { range: '85–100', count: 0 },
     ];
     for (const a of graded) {
-      const s = Number(a.final_score || 0);
+      const s = Number(a.grade?.final_score || 0);
       if (s < 50) buckets[0].count += 1;
       else if (s < 70) buckets[1].count += 1;
       else if (s < 85) buckets[2].count += 1;
@@ -171,6 +171,7 @@ export function ReportsModule() {
       'Kelas',
       'Paket Ujian',
       'Status Koreksi',
+      'Status Pengiriman Nilai',
       'Skor Objektif',
       'Maks. Objektif',
       'Skor Isian Singkat',
@@ -193,8 +194,9 @@ export function ReportsModule() {
         shortAnswer: 0, shortAnswerMax: 0,
         essay: 0, essayMax: 0,
       };
-      const fullyGraded = attempt.status === 'dinilai';
-      const totalPoints = Number(attempt.auto_score || 0) + Number(attempt.manual_score || 0);
+      const grade = attempt.grade;
+      const fullyGraded = attempt.status === 'dinilai' && grade?.final_score !== null && grade?.final_score !== undefined;
+      const totalPoints = Number(grade?.auto_score || 0) + Number(grade?.manual_score || 0);
 
       return [
         attempt.student?.full_name || '',
@@ -202,6 +204,7 @@ export function ReportsModule() {
         (attempt.student?.class_id && classNames[attempt.student.class_id]) || '',
         attempt.exam?.title || '',
         fullyGraded ? 'Dinilai' : 'Menunggu Koreksi',
+        !fullyGraded ? 'Belum Final' : grade?.published_at ? 'Sudah Dikirim' : 'Belum Dikirim',
         breakdown.objective,
         breakdown.objectiveMax,
         breakdown.shortAnswer,
@@ -209,10 +212,10 @@ export function ReportsModule() {
         breakdown.essay,
         breakdown.essayMax,
         totalPoints,
-        attempt.max_possible_score,
-        fullyGraded ? attempt.final_score : '',
+        grade?.max_possible_score ?? 0,
+        fullyGraded ? grade?.final_score : '',
         attempt.exam?.kkm ?? '',
-        !fullyGraded ? 'Menunggu Koreksi' : attempt.is_passed ? 'Tuntas' : 'Remedial',
+        !fullyGraded ? 'Menunggu Koreksi' : grade?.is_passed ? 'Tuntas' : 'Remedial',
         formatDateTimeId(attempt.started_at),
         formatDateTimeId(attempt.submitted_at),
         attempt.auto_submitted ? 'Ya' : 'Tidak',
@@ -334,15 +337,19 @@ export function ReportsModule() {
                   </td>
                   <td className="py-3 px-4 text-[#475467]">{a.exam?.title || '—'}</td>
                   <td className="py-3 px-4 text-[#475467]">
-                    {a.status === 'dinilai' ? 'Dinilai' : 'Menunggu Koreksi'}
+                    {a.status !== 'dinilai'
+                      ? 'Menunggu Koreksi'
+                      : a.grade?.published_at
+                        ? 'Nilai sudah dikirim'
+                        : 'Dinilai · Belum dikirim'}
                   </td>
                   <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#1D2939]">
-                    {a.final_score ?? '—'}
+                    {a.grade?.final_score ?? '—'}
                   </td>
                   <td className="py-3 px-4 font-semibold">
-                    {a.is_passed === true ? (
+                    {a.grade?.is_passed === true ? (
                       <span className="text-[#1E6B5E]">Tuntas</span>
-                    ) : a.is_passed === false ? (
+                    ) : a.grade?.is_passed === false ? (
                       <span className="text-[#B42318]">Remedial</span>
                     ) : (
                       <span className="text-[#9A6D00]">Belum Final</span>

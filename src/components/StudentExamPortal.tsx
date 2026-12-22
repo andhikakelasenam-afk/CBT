@@ -58,11 +58,11 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
         supabase
           .from('exams')
           .select('*, subject:subjects(name, code, short_label, accent_color)')
-          .eq('status', 'aktif')
+          .in('status', ['aktif', 'selesai'])
           .order('created_at', { ascending: false }),
         supabase
           .from('exam_attempts')
-          .select('*')
+          .select('*, grade:exam_attempt_grades(final_score, is_passed, published_at)')
           .eq('student_id', profile.id),
       ]);
       if (eRes.error) throw eRes.error;
@@ -630,9 +630,11 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
                       <p className="font-semibold inline-flex items-center gap-1.5">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>
-                          {att.status === 'dinilai'
-                            ? `Nilai Akhir: ${att.final_score ?? 0} (${att.is_passed ? 'Tuntas' : 'Perlu Remedial'})`
-                            : 'Dikumpulkan · Menunggu koreksi uraian guru'}
+                          {att.grade?.published_at && att.grade.final_score !== null
+                            ? `Nilai Akhir: ${att.grade.final_score} (${att.grade.is_passed ? 'Tuntas' : 'Perlu Remedial'})`
+                            : att.status === 'dinilai'
+                              ? 'Sudah dikoreksi · Menunggu guru mengirim nilai'
+                              : 'Dikumpulkan · Menunggu koreksi guru'}
                         </span>
                       </p>
                       <p className="text-[11px]">
@@ -643,7 +645,7 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
                   )}
                 </div>
 
-                {!finished && (
+                {!finished && ex.status === 'aktif' && (
                   <div className="flex flex-wrap items-center gap-2.5">
                     {ex.token_code && !att && (
                       <input
@@ -664,6 +666,9 @@ export function StudentExamPortal({ profile }: StudentExamPortalProps) {
                       {att ? 'Lanjutkan Ujian' : 'Mulai Ujian'}
                     </button>
                   </div>
+                )}
+                {!finished && ex.status !== 'aktif' && (
+                  <p className="text-xs font-medium text-[#667085]">Ujian ini sudah ditutup dan tidak dapat dimulai.</p>
                 )}
               </div>
             );
