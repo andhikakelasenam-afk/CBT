@@ -129,6 +129,19 @@ export interface ExamItem {
   exam_questions_count?: number;
 }
 
+export interface ExamAttemptGrade {
+  attempt_id: string;
+  student_id: string;
+  exam_id: string;
+  auto_score: number;
+  manual_score: number;
+  max_possible_score: number;
+  final_score: number | null;
+  is_passed: boolean | null;
+  calculated_at: string;
+  published_at: string | null;
+}
+
 export interface ExamAttemptItem {
   id: string;
   exam_id: string;
@@ -145,8 +158,9 @@ export interface ExamAttemptItem {
   is_passed: boolean | null;
   auto_submitted: boolean;
   tab_switch_count: number;
-  student?: { full_name: string; email: string | null; nisn_nip: string | null; class_id: string | null };
-  exam?: { title: string; kkm: number; duration_minutes: number; subject?: { name: string; accent_color: string } };
+  grade?: ExamAttemptGrade | null;
+  student?: { full_name: string; email: string | null; nisn_nip: string | null; username?: string | null; class_id: string | null };
+  exam?: { title: string; kkm: number; duration_minutes: number; subject?: { id?: string; name: string; accent_color: string } };
 }
 
 export interface StudentAnswerPayload {

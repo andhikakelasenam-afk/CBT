@@ -68,7 +68,7 @@ export function DashboardOverview({
         const [subjectsRes, examsRes, attemptsRes] = await Promise.all([
           client.from('subjects').select('id, code, name, short_label, accent_color, description').order('name'),
           client.from('exams').select('id, status, subject_id'),
-          client.from('exam_attempts').select('id, status, final_score, submitted_at, created_at').limit(200),
+          client.from('exam_attempts').select('id, status, submitted_at, created_at, grade:exam_attempt_grades(final_score)').limit(200),
         ]);
 
         if (subjectsRes.error) throw subjectsRes.error;
@@ -76,7 +76,7 @@ export function DashboardOverview({
         const attemptsData = (attemptsRes.data || []) as Array<{
           id: string;
           status: string;
-          final_score: number | null;
+          grade?: { final_score: number | null } | null;
           submitted_at: string | null;
           created_at: string;
         }>;
@@ -116,13 +116,13 @@ export function DashboardOverview({
           }
         }
 
-        const graded = attemptsData.filter((a) => a.final_score !== null);
+        const graded = attemptsData.filter((a) => a.grade?.final_score !== null && a.grade?.final_score !== undefined);
         const monthlyMap = new Map<string, { sum: number; count: number }>();
         for (const a of graded) {
           const dt = new Date(a.submitted_at || a.created_at);
           const key = new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(dt);
           const cur = monthlyMap.get(key) || { sum: 0, count: 0 };
-          monthlyMap.set(key, { sum: cur.sum + Number(a.final_score || 0), count: cur.count + 1 });
+          monthlyMap.set(key, { sum: cur.sum + Number(a.grade?.final_score || 0), count: cur.count + 1 });
         }
 
         const progressSeries = Array.from(monthlyMap.entries()).map(([label, v]) => ({

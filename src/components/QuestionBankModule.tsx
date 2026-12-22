@@ -411,7 +411,11 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
           throw new Error('Tidak ditemukan soal yang sudah tertulis di materi ini. Gemini tidak membuat soal baru dari penjelasan materi.');
         }
         setImportMaterialId(selectedMaterial.id);
-        setImportDrafts(result.questions.map((question) => ({ ...question, included: true })));
+        setImportDrafts(result.questions.map((question) => ({
+          ...question,
+          points: question.question_type === 'pg' ? 1 : question.points,
+          included: true,
+        })));
         setImportNoticeMsg([
           'Soal diambil dari naskah Materi Online: ' + selectedMaterial.title + '. Jumlah dan jenis soal mengikuti isi asli materi.',
           result.warning,
@@ -471,6 +475,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
         subjectName: selectedSubject.name,
         provider: importAiProvider,
       });
+      setImportMaterialId('');
       setImportDrafts(result.questions.map((question) => ({ ...question, included: true })));
       setImportFile(null);
       const notices = [result.warning];
@@ -608,7 +613,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
             image_url: draft.image_url,
             image_alt: draft.image_alt,
             options_json: draft.options_json,
-            points: draft.points,
+            points: importMaterialId && draft.question_type === 'pg' ? 1 : draft.points,
             source: 'imported',
             created_by: profile.id,
           })
@@ -1239,8 +1244,9 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                             min={1}
                             max={100}
                             value={draft.points}
+                            disabled={Boolean(importMaterialId && draft.question_type === 'pg')}
                             onChange={(e) => updateImportedDraft(index, { points: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })}
-                            className="w-full rounded-xl border border-[#E5EBF0] px-2.5 py-2 text-xs"
+                            className="w-full rounded-xl border border-[#E5EBF0] px-2.5 py-2 text-xs disabled:bg-[#F8FAFC] disabled:text-[#667085]"
                           />
                         </div>
                       </div>
