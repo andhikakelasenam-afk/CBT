@@ -939,7 +939,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
               <div>
                 <h2 className="text-lg font-bold text-[#1D2939]">Impor Naskah Soal</h2>
                 <p className="mt-1 text-xs text-[#667085]">
-                  Unggah naskah; AI membaca isi dan menentukan jenis setiap soal otomatis mengikuti bagian dan petunjuk pada dokumen.
+                  Impor naskah soal dari PDF/Google Drive atau buat draf soal dari materi yang sudah tersimpan di Materi Online.
                 </p>
               </div>
               <button
@@ -1000,7 +1000,10 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                   <label className="mb-1.5 block text-xs font-semibold text-[#1D2939]">Mata Pelajaran</label>
                   <select
                     value={importSubjectId}
-                    onChange={(e) => setImportSubjectId(e.target.value)}
+                    onChange={(e) => {
+                      setImportSubjectId(e.target.value);
+                      setImportMaterialId('');
+                    }}
                     required
                     className="w-full rounded-xl border border-[#E5EBF0] bg-white px-3.5 py-3 text-sm"
                   >
