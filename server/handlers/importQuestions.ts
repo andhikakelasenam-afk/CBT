@@ -239,8 +239,53 @@ async function getPdfBytes(
   throw new Error('Pilih file PDF dari komputer atau masukkan link Google Drive.');
 }
 
+function resolveQuestionType(item: ParsedQuestion): QuestionType {
+  const rawType = String(item.question_type || '').trim().toLowerCase();
+  const parsedType = QuestionTypeEnum.safeParse(rawType);
+  if (parsedType.success) return parsedType.data;
+
+  const aliases: Record<string, QuestionType> = {
+    'pilihan ganda': 'pg',
+    pilihan_ganda: 'pg',
+    multiple_choice: 'pg',
+    'multiple choice': 'pg',
+    'pilihan ganda kompleks': 'pg_kompleks',
+    pilihan_ganda_kompleks: 'pg_kompleks',
+    multiple_select: 'pg_kompleks',
+    'benar/salah': 'benar_salah',
+    true_false: 'benar_salah',
+    'true/false': 'benar_salah',
+    matching: 'menjodohkan',
+    menjodohkan: 'menjodohkan',
+    isian: 'isian_singkat',
+    'isian singkat': 'isian_singkat',
+    short_answer: 'isian_singkat',
+    fill_in_the_blank: 'isian_singkat',
+    essay: 'uraian',
+    esai: 'uraian',
+  };
+  if (aliases[rawType]) return aliases[rawType];
+
+  if (Array.isArray(item.match_left) && item.match_left.length > 0) return 'menjodohkan';
+  if (Array.isArray(item.correct_choices) && item.correct_choices.length > 1) return 'pg_kompleks';
+
+  const optionTexts = Array.isArray(item.options)
+    ? item.options.map((option) => String(option.text || '').trim().toLowerCase())
+    : [];
+  if (optionTexts.length === 2 && optionTexts.includes('benar') && optionTexts.includes('salah')) {
+    return 'benar_salah';
+  }
+  if (optionTexts.length >= 2) return 'pg';
+  if ((item.accepted_answers || []).length > 0) return 'isian_singkat';
+  if ((item.keywords || []).length > 0 || Boolean(item.rubric?.trim())) return 'uraian';
+
+  // Ambiguous, option-less items are safest to review as short-answer drafts.
+  return 'isian_singkat';
+}
+
 function normalizeQuestion(item: ParsedQuestion) {
-  const qType = item.question_type;
+  const rawTypeValid = QuestionTypeEnum.safeParse(item.question_type).success;
+  const qType = resolveQuestionType(item);
   let optionsJson: unknown = null;
   let answerKeyJson: Record<string, unknown> = {};
 
@@ -281,6 +326,11 @@ function normalizeQuestion(item: ParsedQuestion) {
     };
   }
 
+  const incompleteStructure =
+    (qType === 'pg' && (!Array.isArray(item.options) || item.options.length < 2 || !item.correct_choice)) ||
+    (qType === 'pg_kompleks' && (!Array.isArray(item.options) || item.options.length < 2 || !(item.correct_choices || []).length)) ||
+    (qType === 'menjodohkan' && (!(item.match_left || []).length || !(item.match_right || []).length));
+
   return {
     question_type: qType,
     difficulty: item.difficulty || 'sedang',
@@ -295,7 +345,7 @@ function normalizeQuestion(item: ParsedQuestion) {
     image_ref: item.image_ref || null,
     image_alt: item.image_alt?.trim() || null,
     has_illustration: Boolean(item.has_illustration),
-    needs_review: Boolean(item.needs_review),
+    needs_review: Boolean(item.needs_review) || !rawTypeValid || incompleteStructure,
   };
 }
 
@@ -405,11 +455,19 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       'Mata pelajaran: ' + parsed.data.subjectName + '.',
       '',
       'Aturan penting:',
-      '- Pertahankan nomor, kalimat, angka, rumus, satuan, stimulus, dan konteks soal sedekat mungkin dengan sumber.',
-      '- Kenali tipe setiap soal: pg, pg_kompleks, benar_salah, menjodohkan, isian_singkat, atau uraian.',
-      '- Untuk pilihan ganda, pecah pilihan A/B/C/D menjadi options dengan id dan teks yang sesuai.',
-      '- Jika ada kunci jawaban pada dokumen, gunakan kunci tersebut. Jika tidak ada, selesaikan soal dengan teliti dan tandai needs_review=true agar guru mengecek kembali.',
-      '- Jangan menebak kunci jawaban. Jika tidak yakin, tandai needs_review=true dan berikan kunci paling masuk akal dengan penjelasan singkat.',
+      '- Pertahankan nomor, kalimat, angka, rumus, satuan, stimulus, sub-butir, dan konteks soal sedekat mungkin dengan sumber.',
+      '- TENTUKAN JENIS SETIAP BUTIR SECARA OTOMATIS dari judul bagian, petunjuk pengerjaan, bentuk kalimat, dan struktur jawaban. Admin tidak menentukan tipe soal sebelum impor.',
+      '- Gunakan judul bagian dan instruksi sebagai petunjuk utama sampai bagian berikutnya dimulai. Contoh: bagian "Pilihan Ganda" atau instruksi "pilih jawaban a, b, c, atau d" berarti pg; bagian "Isian Singkat"/"Isilah titik-titik" berarti isian_singkat; bagian "Uraian"/"Jawablah dengan jelas dan benar" berarti uraian.',
+      '- Jika satu dokumen memiliki beberapa bagian, pertahankan jenis tiap bagian secara terpisah. Jangan mengubah semua soal menjadi pilihan ganda hanya karena bagian pertama berisi pilihan ganda.',
+      '- Kenali juga pg_kompleks jika instruksi meminta lebih dari satu jawaban benar; benar_salah jika siswa menilai pernyataan benar atau salah; dan menjodohkan jika siswa memasangkan dua kolom.',
+      '- Contoh pola naskah: bagian I pilihan ganda, bagian II isian singkat, dan bagian III uraian harus menghasilkan tiga jenis soal berbeda sesuai bagiannya, bukan satu jenis yang sama.',
+      '- Setiap nomor utama menjadi satu butir. Pertahankan subbagian a/b sebagai bagian dari stem yang sama jika masih berada di bawah nomor utama yang sama; jangan memecahnya menjadi soal baru kecuali jelas bernomor mandiri.',
+      '- Jangan masukkan petunjuk bagian, kop, identitas peserta, atau halaman kunci jawaban sebagai butir soal.',
+      '- Untuk pilihan ganda, pecah semua pilihan A/B/C/D (atau jumlah pilihan yang tersedia) menjadi options dengan id dan teks yang sesuai.',
+      '- Cocokkan kunci jawaban dengan nomor soal dan bagian yang benar. Abaikan halaman kunci jawaban sebagai sumber butir soal.',
+      '- Jika ada kunci jawaban eksplisit pada dokumen, salin kunci itu. Jika tidak ada, hanya isi kunci dari hasil penyelesaian yang benar-benar yakin; jika ragu, tandai needs_review=true dan jangan mengarang.',
+      '- Untuk uraian, ambil pedoman jawaban/rubrik jika disediakan. Jika dokumen hanya berisi soal tanpa kunci/rubrik, tandai needs_review=true agar guru memeriksa penilaian.',
+      '- Jangan menebak kunci jawaban. Jika tidak yakin, tandai needs_review=true dan berikan explanation singkat tentang bagian yang perlu diperiksa.',
       '- Jika ada gambar/diagram yang penting bagi soal, set has_illustration=true. Isi image_ref hanya jika salah satu referensi gambar berikut benar-benar merupakan gambar yang tepat untuk soal tersebut; jika gambar adalah satu halaman scan penuh atau tidak cocok, kosongkan image_ref.',
       '- image_ref hanya boleh menggunakan ID persis dari daftar di bawah. Jangan membuat ID sendiri.',
       ...(parsed.data.provider === 'cloudflare'
@@ -419,8 +477,9 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       '- Sertakan source_page sesuai halaman sumber agar guru mudah memeriksa hasil.',
       '- Jika sebuah soal terpotong, ambigu, atau kunci tidak jelas, tandai needs_review=true.',
       '- Beri topic singkat jika bisa dikenali. Bobot default 10 poin, uraian 20 poin jika tidak disebutkan.',
-      '- Output hanya objek JSON dengan properti tingkat atas questions berupa array. Setiap elemen harus memiliki question_type, difficulty, topic, stem, points, options, correct_choice, correct_choices, match_left, match_right, match_pairs, accepted_answers, keywords, rubric, explanation, source_page, image_ref, image_alt, has_illustration, dan needs_review.', 
-      '- question_type harus salah satu: pg, pg_kompleks, benar_salah, menjodohkan, isian_singkat, uraian. difficulty harus mudah, sedang, atau sulit.',
+      '- Output hanya objek JSON dengan properti tingkat atas questions berupa array. Setiap elemen harus memiliki question_type, difficulty, topic, stem, points, options, correct_choice, correct_choices, match_left, match_right, match_pairs, accepted_answers, keywords, rubric, explanation, source_page, image_ref, image_alt, has_illustration, dan needs_review.',
+      '- Wajib isi question_type secara eksplisit untuk SETIAP butir dengan salah satu nilai: pg, pg_kompleks, benar_salah, menjodohkan, isian_singkat, uraian. Jangan menghilangkan question_type dan jangan memakai label bebas.',
+      '- difficulty harus mudah, sedang, atau sulit. Jika tidak dapat ditentukan dari sumber, gunakan sedang.',
       '- options adalah array objek {id,text}; pasangan menjodohkan menggunakan match_left/match_right array {id,text} serta match_pairs array {left_id,right_id}. Untuk properti yang tidak relevan, gunakan array kosong atau string kosong.',
       '- Output JSON harus berbentuk {"questions":[...]}, tanpa pembungkus properti response dan tanpa markdown.',
       '- Jangan masukkan nomor soal ke dalam stem bila nomor dapat dipisahkan.',
