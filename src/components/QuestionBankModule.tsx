@@ -460,99 +460,6 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
     );
   };
 
-  const handleImportedTypeChange = (index: number, nextType: QuestionType) => {
-    setImportDrafts((previous) =>
-      previous.map((draft, currentIndex) => {
-        if (currentIndex !== index) return draft;
-        const existingOptions = Array.isArray(draft.options_json)
-          ? draft.options_json
-          : [
-              { id: 'A', text: '' },
-              { id: 'B', text: '' },
-              { id: 'C', text: '' },
-              { id: 'D', text: '' },
-            ];
-
-        if (nextType === 'pg') {
-          return {
-            ...draft,
-            question_type: nextType,
-            needs_review: true,
-            options_json: existingOptions,
-            answer_key_json: { correct: 'A' },
-            points: draft.points || 10,
-          };
-        }
-        if (nextType === 'pg_kompleks') {
-          return {
-            ...draft,
-            question_type: nextType,
-            needs_review: true,
-            options_json: existingOptions,
-            answer_key_json: { correct: ['A'] },
-            points: draft.points || 10,
-          };
-        }
-        if (nextType === 'benar_salah') {
-          return {
-            ...draft,
-            question_type: nextType,
-            needs_review: true,
-            options_json: [
-              { id: 'B', text: 'Benar' },
-              { id: 'S', text: 'Salah' },
-            ],
-            answer_key_json: { correct: 'B' },
-            points: draft.points || 10,
-          };
-        }
-        if (nextType === 'menjodohkan') {
-          const matching = draft.options_json && !Array.isArray(draft.options_json)
-            ? draft.options_json
-            : {
-                left: [
-                  { id: 'L1', text: '' },
-                  { id: 'L2', text: '' },
-                  { id: 'L3', text: '' },
-                ],
-                right: [
-                  { id: 'R1', text: '' },
-                  { id: 'R2', text: '' },
-                  { id: 'R3', text: '' },
-                ],
-              };
-          return {
-            ...draft,
-            question_type: nextType,
-            needs_review: true,
-            options_json: matching,
-            answer_key_json: { pairs: {} },
-            points: draft.points || 10,
-          };
-        }
-        if (nextType === 'isian_singkat') {
-          return {
-            ...draft,
-            question_type: nextType,
-            needs_review: true,
-            options_json: null,
-            answer_key_json: { accepted: [], case_sensitive: false },
-            points: draft.points || 10,
-          };
-        }
-        return {
-          ...draft,
-          question_type: 'uraian',
-          needs_review: true,
-          options_json: null,
-          answer_key_json: { keywords: [] },
-          rubric: draft.rubric || '',
-          points: 20,
-        };
-      }),
-    );
-  };
-
   const updateImportedOption = (draftIndex: number, optionIndex: number, text: string) => {
     setImportDrafts((previous) =>
       previous.map((draft, currentIndex) => {
@@ -963,7 +870,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
               <div>
                 <h2 className="text-lg font-bold text-[#1D2939]">Impor Naskah Soal</h2>
                 <p className="mt-1 text-xs text-[#667085]">
-                  CBT membaca PDF, memisahkan soal, mengenali pilihan dan kunci, serta mengambil gambar yang tertanam bila memungkinkan.
+                  Unggah naskah; Gemini membaca isi dan menentukan jenis setiap soal otomatis mengikuti bagian dan petunjuk pada dokumen.
                 </p>
               </div>
               <button
@@ -1022,7 +929,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     <option value="cloudflare">Cloudflare Workers AI — PDF berbasis teks</option>
                   </select>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
-                    Gemini tetap pilihan utama untuk scan dan soal bergambar. Cloudflare mengubah PDF menjadi teks/Markdown lalu menyusun draf; gambar perlu diperiksa dan mungkin ditambahkan manual.
+                    Gemini akan mengenali pilihan ganda, isian, uraian, menjodohkan, benar/salah, dan pilihan ganda kompleks secara otomatis. Tidak perlu memilih jenis soal sebelum membaca dokumen.
                   </p>
                 </div>
 
@@ -1090,9 +997,9 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                 <div className="rounded-2xl border border-[#E3E7FF] bg-[#F5F6FF] p-4 text-xs leading-relaxed text-[#44427C]">
                   <p className="font-bold">Yang akan dilakukan CBT</p>
                   <ul className="mt-2 list-disc space-y-1 pl-4">
-                    <li>Memisahkan setiap nomor menjadi satu butir soal.</li>
-                    <li>Mengenali pilihan ganda, benar/salah, menjodohkan, isian, dan uraian.</li>
-                    <li>Membaca kunci jawaban jika tersedia, atau memberi tanda untuk soal yang perlu diperiksa.</li>
+                    <li>Membaca judul bagian dan instruksi, lalu menentukan jenis setiap soal secara otomatis.</li>
+                    <li>Mempertahankan campuran pilihan ganda, isian singkat, uraian, benar/salah, menjodohkan, dan pilihan ganda kompleks dalam satu dokumen.</li>
+                    <li>Mencocokkan kunci jawaban dengan nomor dan bagian soal, serta menandai bagian yang perlu diperiksa.</li>
                     <li>Mengambil gambar yang tertanam dalam PDF dan mengaitkannya dengan soal yang tepat bila terdeteksi.</li>
                   </ul>
                 </div>
@@ -1104,7 +1011,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-5 py-3 text-sm font-semibold text-white hover:bg-[#2823D6] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />
-                    {importBusy ? 'Membaca dan menyusun soal...' : 'Baca PDF & Susun Draf Soal'}
+                    {importBusy ? 'Gemini sedang membaca dan mengenali jenis soal...' : 'Baca dan Kenali Soal Otomatis'}
                   </button>
                 </div>
               </form>
@@ -1112,9 +1019,14 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5EBF0] bg-[#F8FAFC] px-5 py-3 sm:px-6">
                   <div>
-                    <p className="text-sm font-bold text-[#1D2939]">{importDrafts.length} draf soal terdeteksi</p>
+                    <p className="text-sm font-bold text-[#1D2939]">{importDrafts.length} draf soal terdeteksi otomatis</p>
                     <p className="mt-0.5 text-[11px] text-[#667085]">
-                      Periksa teks, gambar, pilihan dan kunci. Hilangkan centang pada soal yang tidak ingin disimpan.
+                      {ALL_TYPES.filter((type) => importDrafts.some((draft) => draft.question_type === type))
+                        .map((type) => QUESTION_TYPE_LABELS[type] + ': ' + importDrafts.filter((draft) => draft.question_type === type).length)
+                        .join(' · ')}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#667085]">
+                      Periksa teks, gambar, pilihan dan kunci sebelum menyimpan. Jenis soal sudah ditentukan otomatis oleh AI.
                     </p>
                   </div>
                   <span className="rounded-full bg-[#E8E9FF] px-3 py-1.5 text-[11px] font-bold text-[#3430A8]">
@@ -1178,16 +1090,11 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
 
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Jenis soal</label>
-                          <select
-                            value={draft.question_type}
-                            onChange={(e) => handleImportedTypeChange(index, e.target.value as QuestionType)}
-                            className="w-full rounded-xl border border-[#E5EBF0] bg-white px-2.5 py-2 text-xs"
-                          >
-                            {ALL_TYPES.map((type) => (
-                              <option key={type} value={type}>{QUESTION_TYPE_LABELS[type]}</option>
-                            ))}
-                          </select>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Jenis soal (otomatis)</label>
+                          <div className="flex min-h-[34px] items-center rounded-xl border border-[#DDE2EA] bg-[#F8FAFC] px-2.5 py-2 text-xs font-semibold text-[#3430A8]">
+                            {QUESTION_TYPE_LABELS[draft.question_type]}
+                          </div>
+                          <p className="mt-1 text-[10px] text-[#667085]">Dikenali dari isi dan petunjuk naskah.</p>
                         </div>
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-[#475467]">Kesulitan</label>
