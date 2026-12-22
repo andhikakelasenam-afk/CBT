@@ -150,7 +150,15 @@ function CbtWorkspace() {
       case 'users':
         return isAdmin ? <UsersAndClassesModule /> : <AuditStatusModule />;
       case 'audit':
-        return <AuditStatusModule />;
+        return isStudent ? (
+          <DashboardOverview
+            profile={profile}
+            supabaseReady={supabaseReady}
+            searchQuery={searchQuery}
+            onNavigate={setActiveSection}
+            onOpenLogin={() => setShowLogin(true)}
+          />
+        ) : <AuditStatusModule />;
       case 'dashboard':
       default:
         return (
