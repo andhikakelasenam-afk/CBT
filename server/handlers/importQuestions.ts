@@ -476,7 +476,9 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
               ', ukuran ' + image.width + 'x' + image.height + ' piksel.',
           )
           .join('\n')
-      : 'Tidak ada gambar tertanam yang dapat dipisahkan sebagai aset gambar terpisah. Jika PDF berupa scan, gunakan visual pada PDF sebagai konteks dan jangan mengarang aset gambar baru.';
+      : (isMaterialSource
+        ? 'Sumber Materi Online dikirim sebagai teks hasil pembacaan. Tidak ada aset gambar terpisah yang disertakan; jangan mengarang isi gambar.'
+        : 'Tidak ada gambar tertanam yang dapat dipisahkan sebagai aset gambar terpisah. Jika PDF berupa scan, gunakan visual pada PDF sebagai konteks dan jangan mengarang aset gambar baru.');
 
     const prompt = [
       isMaterialSource
