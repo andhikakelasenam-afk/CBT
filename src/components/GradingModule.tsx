@@ -64,7 +64,7 @@ export function GradingModule({ profile }: GradingModuleProps) {
         )
         .in('status', ['dikumpulkan', 'dinilai'])
         .order('submitted_at', { ascending: false })
-        .limit(100);
+        .limit(1000);
       if (error) throw error;
       const rows = (data || []) as ExamAttemptItem[];
       setAttempts(rows);
