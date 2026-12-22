@@ -133,6 +133,7 @@ export interface GeneratedQuestionDraft {
   answer_key_json: AnswerKeyJson;
   rubric: string | null;
   explanation: string | null;
+  needs_review?: boolean;
   source: 'ai_gemini';
 }
 
@@ -143,6 +144,7 @@ export async function generateQuestionsViaServer(input: {
   questionCount: number;
   difficulty: DifficultyLevel;
   questionTypes: QuestionType[];
+  autoDetectTypes?: boolean;
 }): Promise<{ questions: GeneratedQuestionDraft[]; model: string }> {
   return apiFetch('/api/generate-questions', {
     method: 'POST',
