@@ -870,7 +870,7 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
               <div>
                 <h2 className="text-lg font-bold text-[#1D2939]">Impor Naskah Soal</h2>
                 <p className="mt-1 text-xs text-[#667085]">
-                  Unggah naskah; Gemini membaca isi dan menentukan jenis setiap soal otomatis mengikuti bagian dan petunjuk pada dokumen.
+                  Unggah naskah; AI membaca isi dan menentukan jenis setiap soal otomatis mengikuti bagian dan petunjuk pada dokumen.
                 </p>
               </div>
               <button
@@ -929,7 +929,9 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     <option value="cloudflare">Cloudflare Workers AI — PDF berbasis teks</option>
                   </select>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
-                    Gemini akan mengenali pilihan ganda, isian, uraian, menjodohkan, benar/salah, dan pilihan ganda kompleks secara otomatis. Tidak perlu memilih jenis soal sebelum membaca dokumen.
+                    {importAiProvider === 'gemini'
+                      ? 'Gemini mengenali pilihan ganda, isian, uraian, menjodohkan, benar/salah, dan pilihan ganda kompleks secara otomatis. Tidak perlu memilih jenis soal.'
+                      : 'Cloudflare AI juga menentukan jenis soal otomatis dari teks PDF. Untuk scan dan soal bergambar, gunakan Gemini agar pembacaan visual lebih baik.'}
                   </p>
                 </div>
 
@@ -1011,7 +1013,9 @@ export function QuestionBankModule({ profile, searchQuery }: QuestionBankModuleP
                     className="inline-flex items-center gap-2 rounded-xl bg-[#1713C7] px-5 py-3 text-sm font-semibold text-white hover:bg-[#2823D6] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />
-                    {importBusy ? 'Gemini sedang membaca dan mengenali jenis soal...' : 'Baca dan Kenali Soal Otomatis'}
+                    {importBusy
+                      ? (importAiProvider === 'gemini' ? 'Gemini sedang membaca dan mengenali jenis soal...' : 'Cloudflare AI sedang menyusun soal...')
+                      : 'Baca dan Kenali Soal Otomatis'}
                   </button>
                 </div>
               </form>
