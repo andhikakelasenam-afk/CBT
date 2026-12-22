@@ -24,8 +24,25 @@ const ImportQuestionSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   storagePath: z.string().trim().max(500).optional(),
   sourceUrl: z.string().trim().url().max(2048).optional(),
+  sourceText: z.string().trim().min(80).max(40000).optional(),
   subjectName: z.string().trim().min(2).max(120),
   provider: z.enum(['gemini', 'cloudflare']).optional().default('gemini'),
+}).superRefine((value, ctx) => {
+  const hasMaterialText = Boolean(value.sourceText);
+  const hasPdfSource = Boolean(value.storagePath || value.sourceUrl);
+  if (hasMaterialText && hasPdfSource) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Pilih satu sumber: teks Materi Online atau file PDF.',
+      path: ['sourceText'],
+    });
+  } else if (!hasMaterialText && !hasPdfSource) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Pilih file PDF atau sumber teks Materi Online.',
+      path: ['sourceText'],
+    });
+  }
 });
 
 const MAX_PDF_BYTES = 8 * 1024 * 1024;
@@ -362,7 +379,7 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
 
   try {
     const context = await requireAuth(req, ['admin', 'guru']);
-    const rawBody = await readJsonBody(req, 48 * 1024);
+    const rawBody = await readJsonBody(req, 96 * 1024);
     const parsed = ImportQuestionSchema.safeParse(rawBody);
     if (!parsed.success) {
       sendJson(res, 400, {
@@ -372,71 +389,83 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       return;
     }
 
-    const buffer = await getPdfBytes(parsed.data, context.userId, context.userClient);
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_PDF_BYTES) {
-      sendJson(res, 400, { error: 'Ukuran PDF kosong atau melebihi batas maksimal 8 MB.' });
-      return;
-    }
-    if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
-      sendJson(res, 400, {
-        error: 'File yang dipilih bukan PDF. Simpan dokumen Word atau Google Docs sebagai PDF terlebih dahulu.',
-      });
-      return;
-    }
-
-    const pdf = await getDocumentProxy(new Uint8Array(buffer), { maxImageSize: 16_777_216 });
+    const isMaterialSource = Boolean(parsed.data.sourceText);
+    let buffer: Buffer | null = null;
     let pageCount = 0;
     let extractedText = '';
     const imageAssets: ExtractedQuestionImage[] = [];
     let skippedPageScanImages = 0;
 
-    try {
-      const extracted = await extractText(pdf, { mergePages: true });
-      pageCount = extracted.totalPages;
-      extractedText = String(extracted.text || '').trim();
-
-      if (!pageCount) throw new Error('PDF tidak memiliki halaman yang dapat dibaca.');
-      if (pageCount > MAX_PAGES) {
+    if (isMaterialSource) {
+      // Material Online already stores extracted text; send that exact text to Gemini.
+      // Do not generate new questions from the chapter explanation.
+      extractedText = String(parsed.data.sourceText || '').trim();
+      if (extractedText.length < 80) {
+        sendJson(res, 422, { error: 'Isi Materi Online belum memiliki teks soal yang cukup untuk dibaca.' });
+        return;
+      }
+    } else {
+      buffer = await getPdfBytes(parsed.data, context.userId, context.userClient);
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_PDF_BYTES) {
+        sendJson(res, 400, { error: 'Ukuran PDF kosong atau melebihi batas maksimal 8 MB.' });
+        return;
+      }
+      if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
         sendJson(res, 400, {
-          error: 'Dokumen memiliki ' + pageCount + ' halaman. Batas impor saat ini ' + MAX_PAGES + ' halaman per file. Pisahkan PDF menjadi beberapa bagian.',
+          error: 'File yang dipilih bukan PDF. Simpan dokumen Word atau Google Docs sebagai PDF terlebih dahulu.',
         });
         return;
       }
 
-      const inspection = await inspectPages(pdf);
-      let totalImageBytes = 0;
-      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-        const pageInfo = inspection.pages[pageNumber - 1];
-        const pageLooksLikeScan =
-          pageInfo?.imageCount === 1 && (pageInfo.imageCoverage || 0) >= 0.72;
-        if (pageLooksLikeScan) {
-          skippedPageScanImages += 1;
-          continue;
-        }
+      const pdf = await getDocumentProxy(new Uint8Array(buffer), { maxImageSize: 16_777_216 });
+      try {
+        const extracted = await extractText(pdf, { mergePages: true });
+        pageCount = extracted.totalPages;
+        extractedText = String(extracted.text || '').trim();
 
-        const pageImages = await extractImages(pdf, pageNumber, { format: 'png' });
-        for (let index = 0; index < pageImages.length; index += 1) {
-          const image = pageImages[index];
-          if (image.width < 70 || image.height < 70) continue;
-          if (imageAssets.length >= MAX_IMAGE_ASSETS) break;
-          const bytes = Buffer.from(image.data);
-          if (totalImageBytes + bytes.byteLength > MAX_IMAGE_BYTES) continue;
-
-          const ref = 'P' + pageNumber + '-I' + (index + 1);
-          imageAssets.push({
-            ref,
-            pageNumber,
-            imageNumber: index + 1,
-            width: image.width,
-            height: image.height,
-            data: new Uint8Array(bytes),
+        if (!pageCount) throw new Error('PDF tidak memiliki halaman yang dapat dibaca.');
+        if (pageCount > MAX_PAGES) {
+          sendJson(res, 400, {
+            error: 'Dokumen memiliki ' + pageCount + ' halaman. Batas impor saat ini ' + MAX_PAGES + ' halaman per file. Pisahkan PDF menjadi beberapa bagian.',
           });
-          totalImageBytes += bytes.byteLength;
+          return;
         }
-        if (imageAssets.length >= MAX_IMAGE_ASSETS) break;
+
+        const inspection = await inspectPages(pdf);
+        let totalImageBytes = 0;
+        for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+          const pageInfo = inspection.pages[pageNumber - 1];
+          const pageLooksLikeScan =
+            pageInfo?.imageCount === 1 && (pageInfo.imageCoverage || 0) >= 0.72;
+          if (pageLooksLikeScan) {
+            skippedPageScanImages += 1;
+            continue;
+          }
+
+          const pageImages = await extractImages(pdf, pageNumber, { format: 'png' });
+          for (let index = 0; index < pageImages.length; index += 1) {
+            const image = pageImages[index];
+            if (image.width < 70 || image.height < 70) continue;
+            if (imageAssets.length >= MAX_IMAGE_ASSETS) break;
+            const bytes = Buffer.from(image.data);
+            if (totalImageBytes + bytes.byteLength > MAX_IMAGE_BYTES) continue;
+
+            const ref = 'P' + pageNumber + '-I' + (index + 1);
+            imageAssets.push({
+              ref,
+              pageNumber,
+              imageNumber: index + 1,
+              width: image.width,
+              height: image.height,
+              data: new Uint8Array(bytes),
+            });
+            totalImageBytes += bytes.byteLength;
+          }
+          if (imageAssets.length >= MAX_IMAGE_ASSETS) break;
+        }
+      } finally {
+        await pdf.loadingTask.destroy();
       }
-    } finally {
-      await pdf.loadingTask.destroy();
     }
 
     const imageContext = imageAssets.length
@@ -450,11 +479,23 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       : 'Tidak ada gambar tertanam yang dapat dipisahkan sebagai aset gambar terpisah. Jika PDF berupa scan, gunakan visual pada PDF sebagai konteks dan jangan mengarang aset gambar baru.';
 
     const prompt = [
-      'Tugas Anda adalah mengimpor soal ujian yang sudah ada ke Bank Soal CBT Kelas 6 SD.',
-      'Baca PDF sumber secara menyeluruh. Susun ulang soal menjadi butir-butir terpisah yang rapi; jangan membuat paket soal baru dan jangan mengubah maksud soal asli.',
+      isMaterialSource
+        ? 'Tugas Anda adalah MENEMUKAN DAN MENGAMBIL soal-soal yang SUDAH TERTULIS di dalam Materi Online untuk dimasukkan ke Bank Soal CBT Kelas 6 SD.'
+        : 'Tugas Anda adalah mengimpor soal ujian yang sudah ada ke Bank Soal CBT Kelas 6 SD.',
+      isMaterialSource
+        ? 'Baca teks Materi Online secara menyeluruh. Ambil semua soal/latihan/evaluasi yang memang tercantum di dalam materi. JANGAN membuat soal baru dari uraian materi, JANGAN menambah jumlah soal, dan JANGAN mengubah maksud atau kalimat soal asli.'
+        : 'Baca PDF sumber secara menyeluruh. Susun ulang soal menjadi butir-butir terpisah yang rapi; jangan membuat paket soal baru dan jangan mengubah maksud soal asli.',
       'Mata pelajaran: ' + parsed.data.subjectName + '.',
       '',
       'Aturan penting:',
+      ...(isMaterialSource ? [
+        '- MODE MATERI ONLINE: INI EKSTRAKSI SOAL, BUKAN GENERATOR SOAL. Jangan membuat pertanyaan baru berdasarkan uraian, ringkasan, definisi, atau penjelasan materi.',
+        '- Ambil semua butir yang secara jelas merupakan soal/latihan/tugas/evaluasi yang sudah tercetak di materi. Ikuti jumlah asli; jangan membatasi jumlah, jangan mengurangi, menggabungkan, atau menggandakan soal.',
+        '- Jika ada bagian pilihan ganda, isian singkat, dan uraian dalam satu materi, ambil semuanya dan klasifikasikan setiap butir sesuai bentuk aslinya.',
+        '- Jangan mengubah soal menjadi tipe lain. Pertahankan teks pertanyaan dan seluruh opsi jawaban sesuai sumber; jangan menciptakan opsi pengganti.',
+        '- Abaikan contoh kalimat, pertanyaan retoris, judul, tujuan pembelajaran, aktivitas penjelasan yang bukan soal, dan pertanyaan yang hanya digunakan sebagai contoh pembahasan.',
+        '- Jika materi tidak memuat soal yang jelas, kembalikan questions sebagai array kosong. Jangan mengisi kekosongan dengan soal buatan sendiri.',
+      ] : []),
       '- Pertahankan nomor, kalimat, angka, rumus, satuan, stimulus, sub-butir, dan konteks soal sedekat mungkin dengan sumber.',
       '- TENTUKAN JENIS SETIAP BUTIR SECARA OTOMATIS dari judul bagian, petunjuk pengerjaan, bentuk kalimat, dan struktur jawaban. Admin tidak menentukan tipe soal sebelum impor.',
       '- Gunakan judul bagian dan instruksi sebagai petunjuk utama sampai bagian berikutnya dimulai. Contoh: bagian "Pilihan Ganda" atau instruksi "pilih jawaban a, b, c, atau d" berarti pg; bagian "Isian Singkat"/"Isilah titik-titik" berarti isian_singkat; bagian "Uraian"/"Jawablah dengan jelas dan benar" berarti uraian.',
@@ -487,11 +528,18 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       'Referensi gambar yang berhasil dipisahkan:',
       imageContext,
       '',
-      'Teks hasil pembacaan awal PDF (untuk membantu nomor halaman dan pemisahan soal):\n' +
-        extractedText.slice(0, parsed.data.provider === 'cloudflare' ? 6000 : 26000),
+      isMaterialSource
+        ? 'TEKS MATERI ONLINE (sumber asli; ekstrak hanya soal yang sudah ada):\n' + extractedText.slice(0, 36000)
+        : 'Teks hasil pembacaan awal PDF (untuk membantu nomor halaman dan pemisahan soal):\n' +
+          extractedText.slice(0, parsed.data.provider === 'cloudflare' ? 6000 : 26000),
     ].join('\n');
 
     let jsonText = '';
+    if (isMaterialSource && parsed.data.provider === 'cloudflare') {
+      sendJson(res, 400, { error: 'Impor dari Materi Online menggunakan Gemini agar soal asli dibaca dan tidak dibuat ulang.' });
+      return;
+    }
+
     if (parsed.data.provider === 'cloudflare') {
       // Word-exported PDFs usually contain a selectable text layer. We already
       // extract that text above with unpdf, so do not make Cloudflare's
@@ -523,12 +571,14 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
     } else {
       const input: Array<Record<string, unknown>> = [
         { type: 'text', text: prompt },
-        {
+      ];
+      if (buffer) {
+        input.push({
           type: 'document',
           mime_type: 'application/pdf',
           data: buffer.toString('base64'),
-        },
-      ];
+        });
+      }
       for (const image of imageAssets) {
         input.push(
           { type: 'text', text: 'Referensi aset gambar ' + image.ref + '. Gunakan ref ini hanya jika gambar tersebut benar-benar bagian dari soal.' },
@@ -644,7 +694,9 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
       );
 
     if (normalized.length === 0) {
-      sendJson(res, 422, { error: 'Tidak ada butir soal yang berhasil dikenali dari PDF ini.' });
+      sendJson(res, 422, { error: isMaterialSource
+        ? 'Tidak ditemukan soal yang sudah tertulis di materi ini. Pastikan Materi Online berisi soal/latihan, bukan hanya penjelasan materi.'
+        : 'Tidak ada butir soal yang berhasil dikenali dari PDF ini.' });
       return;
     }
 
@@ -694,6 +746,9 @@ export async function handleImportQuestions(req: ApiRequest, res: ApiResponse) {
     const warnings = [...uploadWarnings];
     if (parsed.data.provider === 'cloudflare') {
       warnings.push('Draf disusun dengan Cloudflare AI dari teks/Markdown PDF. Periksa kembali soal bergambar, grafik, dan diagram; tambahkan gambar secara manual bila diperlukan.');
+    }
+    if (isMaterialSource) {
+      warnings.push('Soal diambil dari butir yang sudah tertulis di Materi Online. Tidak ada soal baru yang dibuat dari uraian materi.');
     }
 
     sendJson(res, 200, {
